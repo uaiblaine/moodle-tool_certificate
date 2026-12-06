@@ -85,6 +85,48 @@ final class templates_page_test extends \advanced_testcase {
     }
 
     /**
+     * A requested course id of 0 is the system page: the report is built for the site course, not for course 0.
+     */
+    public function test_a_requested_course_id_of_zero_is_the_system_page(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        global $PAGE;
+        $html = $this->request_manage_templates(0);
+        $this->assertStringContainsString('data-contextid="' . \context_system::instance()->id . '"', $html);
+        $this->assertStringNotContainsString('limitedwidth', $PAGE->bodyclasses);
+    }
+
+    /**
+     * The course variant of the page asks for entry to the course, as core's course pages do: a manager of the
+     * course's category who may not enter the course is sent away and sees no page, one who is enrolled sees it.
+     */
+    public function test_the_course_page_needs_entry_to_the_course(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $category = $generator->create_category();
+        $course = $generator->create_course(['category' => $category->id, 'fullname' => 'Course for enrolled people']);
+        $roleid = $generator->create_role();
+        assign_capability('tool/certificate:manage', CAP_ALLOW, $roleid, \context_system::instance()->id, true);
+        $manager = $generator->create_user();
+        role_assign($roleid, $manager->id, \context_coursecat::instance($category->id)->id);
+        $this->setUser($manager);
+
+        $entered = false;
+        try {
+            $this->request_manage_templates((int) $course->id);
+            $entered = true;
+        } catch (\moodle_exception $e) {
+            $this->assertNotEquals('issueormangenotallowed', $e->errorcode);
+        }
+        $this->assertFalse($entered, 'A manager who may not enter the course must not get its page');
+
+        $generator->enrol_user($manager->id, $course->id, 'student');
+        $html = $this->request_manage_templates((int) $course->id);
+        $this->assertStringContainsString('Course for enrolled people', $html);
+    }
+
+    /**
      * The context ids the templates report has been created in.
      *
      * @return array

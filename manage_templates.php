@@ -36,8 +36,10 @@ $iscoursepage = !empty($courseid) && (int) $courseid !== (int) SITEID;
 if ($iscoursepage) {
     $course = get_course($courseid);
     $pageurl->param('courseid', $courseid);
+    $PAGE->set_url($pageurl);
+    // Seeing a course's name and its page is the course's own rule, not only the capability below.
+    require_login($course);
     $context = \context_course::instance($course->id);
-    $PAGE->set_course($course);
     $PAGE->add_body_class('limitedwidth');
 } else {
     $context = \context_system::instance();
@@ -55,7 +57,8 @@ $PAGE->set_heading($iscoursepage ? $course->fullname : $title);
 $PAGE->set_title($title);
 $PAGE->set_url($pageurl);
 
-$outputpage = new \tool_certificate\output\templates_page($courseid);
+// A requested id of 0 is the system page, so the report is built for the site course, not for course 0.
+$outputpage = new \tool_certificate\output\templates_page($iscoursepage ? (int) $courseid : (int) SITEID);
 
 $data = $outputpage->export_for_template($PAGE->get_renderer('core'));
 if (\tool_certificate\permission::can_create()) {
