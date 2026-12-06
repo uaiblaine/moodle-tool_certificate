@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+### Fixed
+- Manage certificate templates: the site course is the system level again. Both checks compared its id strictly with
+  `SITEID`, which is a string, so the templates report was always created in the site course's context, and
+  `?courseid=` with the site course's id opened the course variant of the page. Filters saved on the system page
+  start empty once.
+- Manage certificate templates: the page of a course asks for entry to the course, as core's course pages do, so a
+  template manager who may not enter a course no longer sees its name; `?courseid=0` opens the system page instead of
+  failing.
+
 ## 5.0.11 - 2026-10-06
 ### Changed
 - Brand new icon
