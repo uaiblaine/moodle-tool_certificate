@@ -30,13 +30,16 @@ $download = optional_param('download', null, PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
 $perpage = optional_param('perpage', \tool_certificate\certificate::TEMPLATES_PER_PAGE, PARAM_INT);
 $pageurl = new moodle_url('/admin/tool/certificate/manage_templates.php', ['page' => $page, 'perpage' => $perpage]);
-$iscoursepage = !empty($courseid) && $courseid !== SITEID;
+// SITEID is the string the database returned, while a posted courseid is an int.
+$iscoursepage = !empty($courseid) && (int) $courseid !== (int) SITEID;
 
 if ($iscoursepage) {
     $course = get_course($courseid);
     $pageurl->param('courseid', $courseid);
+    $PAGE->set_url($pageurl);
+    // Seeing a course's name and its page is the course's own rule, not only the capability below.
+    require_login($course);
     $context = \context_course::instance($course->id);
-    $PAGE->set_course($course);
     $PAGE->add_body_class('limitedwidth');
 } else {
     $context = \context_system::instance();
@@ -54,7 +57,8 @@ $PAGE->set_heading($iscoursepage ? $course->fullname : $title);
 $PAGE->set_title($title);
 $PAGE->set_url($pageurl);
 
-$outputpage = new \tool_certificate\output\templates_page($courseid);
+// A requested id of 0 is the system page, so the report is built for the site course, not for course 0.
+$outputpage = new \tool_certificate\output\templates_page($iscoursepage ? (int) $courseid : (int) SITEID);
 
 $data = $outputpage->export_for_template($PAGE->get_renderer('core'));
 if (\tool_certificate\permission::can_create()) {
