@@ -49,7 +49,10 @@ class templates_page implements \renderable, \templatable {
      * @throws \coding_exception
      */
     public function export_for_template(renderer_base $output) {
-        $context = $this->courseid !== SITEID ? \context_course::instance($this->courseid) : \context_system::instance();
+        // SITEID is the string the database returned, while the property is typed int.
+        $context = $this->courseid !== (int) SITEID
+            ? \context_course::instance($this->courseid)
+            : \context_system::instance();
         $report = system_report_factory::create(templates::class, $context);
 
         return ['content' => $report->output()];
