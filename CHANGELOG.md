@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+### Added
+- `COPYING.txt`, the GPL v3 text, as on the MOODLE_503_STABLE branch: the plugin codebase check of the CI workflow
+  looks for it.
 ### Fixed
 - Manage certificate templates: the site course is the system level again. Both checks compared its id strictly with
   `SITEID`, which is a string, so the templates report was always created in the site course's context, and
