@@ -10,6 +10,11 @@
   (port of upstream WPOS-207, moodle-tool_certificate#74)
 - Tests: PHPUnit attributes instead of doc-comment metadata
 - CI: Behat waits twice as long, for 5.3's slow TinyMCE setup on hosted runners
+### Fixed
+- Manage certificate templates: the site course is the system level again. Both checks compared its id strictly with
+  `SITEID`, which is a string, so the templates report was always created in the site course's context, and
+  `?courseid=` with the site course's id opened the course variant of the page. Filters saved on the system page
+  start empty once.
 
 ## 5.0.12 - 2026-11-10
 ### Added

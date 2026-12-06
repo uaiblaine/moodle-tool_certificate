@@ -30,7 +30,8 @@ $download = optional_param('download', null, PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
 $perpage = optional_param('perpage', \tool_certificate\certificate::TEMPLATES_PER_PAGE, PARAM_INT);
 $pageurl = new moodle_url('/admin/tool/certificate/manage_templates.php', ['page' => $page, 'perpage' => $perpage]);
-$iscoursepage = !empty($courseid) && $courseid !== SITEID;
+// SITEID is the string the database returned, while a posted courseid is an int.
+$iscoursepage = !empty($courseid) && (int) $courseid !== (int) SITEID;
 
 if ($iscoursepage) {
     $course = get_course($courseid);
