@@ -20,16 +20,19 @@ use advanced_testcase;
 use tool_certificate_generator;
 use context_coursecat;
 use context_system;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\tool_certificate\template::class)]
 /**
  * Unit tests for the certificate class.
  *
  * @package    tool_certificate
- * @covers     \tool_certificate\template
  * @copyright  2018 Daniel Neis Araujo <daniel@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[Group('tool_certificate')]
+#[CoversClass(template::class)]
 final class template_test extends advanced_testcase {
     /** @var tool_certificate_generator */
     protected $certgenerator;
@@ -674,13 +677,13 @@ final class template_test extends advanced_testcase {
         file_put_contents($langfolder . '/langconfig.php', $langconfig);
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('get_shareonlinkedincerturl_provider')]
     /**
      * Test get_shareonlinkedincerturl method
      *
      * @param int $configvalue The value for show_shareonlinkedin config
      * @param string $url The expected url
      */
+    #[DataProvider('get_shareonlinkedincerturl_provider')]
     public function test_get_shareonlinkedincerturl(int $configvalue, string $url): void {
         set_config('show_shareonlinkedin', $configvalue, 'tool_certificate');
         $result = template::get_shareonlinkedincerturl('TEST123');

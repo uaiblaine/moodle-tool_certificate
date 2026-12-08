@@ -19,8 +19,9 @@ declare(strict_types=1);
 namespace tool_certificate\task;
 
 use tool_certificate_generator;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\tool_certificate\task\regenerate_certificates::class)]
 /**
  *  Test for regenerate certificates Ad-hoc task
  *
@@ -28,8 +29,9 @@ use tool_certificate_generator;
  * @copyright 2025 Moodle Pty Ltd <support@moodle.com>
  * @author    2025 Tasio Bertomeu Gomez <tasio.bertomeu@moodle.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers      \tool_certificate\task\regenerate_certificates
  */
+#[Group('tool_certificate')]
+#[CoversClass(regenerate_certificates::class)]
 final class regenerate_certificates_test extends \advanced_testcase {
     /** @var tool_certificate_generator */
     protected $certgenerator;

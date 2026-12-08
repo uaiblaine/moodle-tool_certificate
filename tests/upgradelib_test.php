@@ -22,26 +22,23 @@ use tool_tenant_generator;
 use context_coursecat;
 use context_system;
 use xmldb_table;
+use PHPUnit\Framework\Attributes\CoversFunction;
+use PHPUnit\Framework\Attributes\Group;
 
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_upgrade_remove_tenant_field')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_upgrade_move_data_to_customfields')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_upgrade_store_fullname_in_data')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_delete_certificates_with_missing_context')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_delete_orphaned_issue_files')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_fix_orphaned_template_element_files')]
 /**
  * Tests for functions in db/upgradelib.php
  *
  * @package    tool_certificate
  * @copyright  2019 Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers      ::tool_certificate_upgrade_remove_tenant_field
- * @covers      ::tool_certificate_upgrade_move_data_to_customfields
- * @covers      ::tool_certificate_upgrade_store_fullname_in_data
- * @covers      ::tool_certificate_delete_certificates_with_missing_context
- * @covers      ::tool_certificate_delete_orphaned_issue_files
- * @covers      ::tool_certificate_fix_orphaned_template_element_files
  */
+#[Group('tool_certificate')]
+#[CoversFunction('tool_certificate_upgrade_remove_tenant_field')]
+#[CoversFunction('tool_certificate_upgrade_move_data_to_customfields')]
+#[CoversFunction('tool_certificate_upgrade_store_fullname_in_data')]
+#[CoversFunction('tool_certificate_delete_certificates_with_missing_context')]
+#[CoversFunction('tool_certificate_delete_orphaned_issue_files')]
+#[CoversFunction('tool_certificate_fix_orphaned_template_element_files')]
 final class upgradelib_test extends advanced_testcase {
     /** @var string */
     protected $temptable = null;
