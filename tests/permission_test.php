@@ -20,16 +20,18 @@ use advanced_testcase;
 use tool_certificate_generator;
 use context_system;
 use context_course;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\CoversClass;
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\tool_certificate\permission::class)]
 /**
  * Tests for functions in lib.php
  *
  * @package     tool_certificate
  * @copyright   2020 Mikel Martín <mikel@moodle.com>
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers      \tool_certificate\permission
  */
+#[Group('tool_certificate')]
+#[CoversClass(\tool_certificate\permission::class)]
 final class permission_test extends advanced_testcase {
     /**
      * @var \stdClass

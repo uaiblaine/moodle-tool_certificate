@@ -20,18 +20,19 @@ use advanced_testcase;
 use tool_certificate\element;
 use tool_certificate_generator;
 use core_text;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
-#[\PHPUnit\Framework\Attributes\Group('tool_certificate')]
-#[\PHPUnit\Framework\Attributes\CoversClass(\certificateelement_userfield\element::class)]
 /**
  * Unit tests for userfield element.
  *
  * @package    certificateelement_userfield
- * @group      tool_certificate
- * @covers     \certificateelement_userfield\element
  * @copyright  2018 Daniel Neis Araujo <daniel@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[Group('tool_certificate')]
+#[CoversClass(element::class)]
 final class element_test extends advanced_testcase {
     /**
      * Test set up.
@@ -80,7 +81,6 @@ final class element_test extends advanced_testcase {
         $this->assertGreaterThan(30000, core_text::strlen($filecontents, '8bit'));
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('data_provider_render_html')]
     /**
      * Test render_html
      *
@@ -88,6 +88,7 @@ final class element_test extends advanced_testcase {
      * @param string $expected
      * @return void
      */
+    #[DataProvider('data_provider_render_html')]
     public function test_render_html(string $elementname, string $expected): void {
         $this->resetAfterTest();
         $this->setAdminUser();

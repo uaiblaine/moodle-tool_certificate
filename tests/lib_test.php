@@ -14,15 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * File containing tests for functions in lib.php
- *
- * @package     tool_certificate
- * @category    test
- * @copyright   2019 Marina Glancy
- * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace tool_certificate;
 
 use advanced_testcase;
@@ -31,18 +22,19 @@ use context_coursecat;
 use tool_certificate\persistent\element;
 use tool_certificate\persistent\page;
 use tool_certificate\persistent\template;
+use PHPUnit\Framework\Attributes\CoversFunction;
+use PHPUnit\Framework\Attributes\Group;
 
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_can_course_category_delete')]
-#[\PHPUnit\Framework\Attributes\CoversFunction('tool_certificate_can_course_category_delete_move')]
 /**
  * Tests for functions in lib.php
  *
  * @package    tool_certificate
  * @copyright  2019 Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers      ::tool_certificate_can_course_category_delete
- * @covers      ::tool_certificate_can_course_category_delete_move
  */
+#[Group('tool_certificate')]
+#[CoversFunction('tool_certificate_can_course_category_delete')]
+#[CoversFunction('tool_certificate_can_course_category_delete_move')]
 final class lib_test extends advanced_testcase {
     /**
      * Test set up.
