@@ -90,14 +90,7 @@ class element extends \tool_certificate\element {
         // Decode the information stored in the database.
         $dateinfo = @json_decode($this->get_data(), true) + ['dateitem' => '', 'dateformat' => ''];
 
-        // If we are previewing this certificate then just show a demonstration date.
-        if ($preview) {
-            $date = \core\di::get(\core\clock::class)->time();
-        } else if ($dateinfo['dateitem'] == self::CUSTOMCERT_DATE_EXPIRY) {
-            $date = $issue->expires;
-        } else {
-            $date = $issue->timecreated;
-        }
+        $date = self::get_issue_date((int) $dateinfo['dateitem'], $preview ? null : $issue);
 
         // Ensure that a date has been set.
         if (!empty($date)) {
@@ -107,6 +100,24 @@ class element extends \tool_certificate\element {
                 $this->get_date_format_string($date, $dateinfo['dateformat'])
             );
         }
+    }
+
+    /**
+     * Returns the date an item names, as this element prints it.
+     *
+     * Shared with the certificate variables `issue:date` and `issue:expiry` ({@see hook_callbacks}).
+     *
+     * @param int $dateitem {@see self::CUSTOMCERT_DATE_EXPIRY}, or any other value for the issue date
+     * @param \stdClass|null $issue the issue, or null in a preview (a demonstration date: now)
+     * @return int the timestamp, 0 when the issue has none (a certificate that does not expire)
+     */
+    public static function get_issue_date(int $dateitem, ?\stdClass $issue): int {
+        if ($issue === null) {
+            return \core\di::get(\core\clock::class)->time();
+        } else if ($dateitem == self::CUSTOMCERT_DATE_EXPIRY) {
+            return (int) $issue->expires;
+        }
+        return (int) $issue->timecreated;
     }
 
     /**
@@ -147,27 +158,7 @@ class element extends \tool_certificate\element {
      * @return array the list of date formats
      */
     public static function get_date_formats() {
-        // Hard-code date so users can see the difference between short dates with and without the leading zero.
-        // Eg. 06/07/18 vs 6/07/18.
-        $date = 1530849658;
-
-        $dateformats = [];
-
-        $strdateformats = [
-            'strftimedate',
-            'strftimedatefullshort',
-            'strftimedatefullshortwleadingzero',
-            'strftimedateshort',
-            'strftimedaydate',
-            'strftimedayshort',
-            'strftimemonthyear',
-        ];
-
-        foreach ($strdateformats as $strdateformat) {
-            $dateformats[$strdateformat] = self::get_date_format_string($date, $strdateformat);
-        }
-
-        return $dateformats;
+        return \tool_certificate\element_helper::get_date_formats();
     }
 
     /**
@@ -178,13 +169,6 @@ class element extends \tool_certificate\element {
      * @return string
      */
     protected static function get_date_format_string($date, $dateformat) {
-        if ($dateformat == 'strftimedatefullshortwleadingzero') {
-            $certificatedate = userdate($date, get_string('strftimedatefullshort', 'langconfig'), 99, false);
-        } else if (get_string_manager()->string_exists($dateformat, 'langconfig')) {
-            $certificatedate = userdate($date, get_string($dateformat, 'langconfig'));
-        } else {
-            $certificatedate = userdate($date, get_string('strftimedate', 'langconfig'));
-        }
-        return $certificatedate;
+        return \tool_certificate\element_helper::format_date((int) $date, (string) $dateformat);
     }
 }

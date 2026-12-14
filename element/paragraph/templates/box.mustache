@@ -1,0 +1,38 @@
+{{!
+    This file is part of the tool_certificate plugin for Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template certificateelement_paragraph/box
+
+    The paragraph's box in the template editor, at its height, with the text as the current user would get it.
+
+    The editor's script sizes the box from data-height (millimetres) and its container from the element's width.
+
+    Context variables required for this template:
+    * height - the height of the box, in millimetres
+    * style - the box's font, colour, alignments and line height, built by the element from checked values
+    * html - the text, reduced to the allowed tags with the values escaped in it
+
+    Example context (json):
+    {
+        "height": 40,
+        "style": "font-family: freesans; color: #000000; text-align: center; line-height: 1.25; justify-content: center;",
+        "html": "The school certifies that<br><b>Jane Doe</b>"
+    }
+}}
+<div class="certificateelement-paragraph-box" data-height="{{height}}" style="{{style}}">
+    <div class="certificateelement-paragraph-text">{{{html}}}</div>
+</div>

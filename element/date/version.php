@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 // This plugin is part of Moodle Workplace product.
 $plugin->component    = 'certificateelement_date';
-$plugin->release      = '5.0.13';
-$plugin->version      = 2026120800;
+$plugin->release      = '5.0.13+uai.2';
+$plugin->version      = 2026121400;
 $plugin->requires     = 2025041400.00;
 $plugin->maturity     = MATURITY_STABLE;

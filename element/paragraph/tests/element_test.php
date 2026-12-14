@@ -1,0 +1,322 @@
+<?php
+// This file is part of the tool_certificate plugin for Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace certificateelement_paragraph;
+
+use advanced_testcase;
+use tool_certificate_generator;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->libdir . '/pdflib.php');
+
+/**
+ * Tests of the paragraph element.
+ *
+ * @package    certificateelement_paragraph
+ * @copyright  2026 Anderson Blaine
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(element::class)]
+final class element_test extends advanced_testcase {
+    /** @var string a text long enough to need several lines in a narrow box */
+    private const LONG_TEXT = 'The school certifies that the person named here completed every module of the course, '
+        . 'with the hours, the assessments and the attendance its rules require, in the period stated below.';
+
+    /**
+     * Test set up.
+     */
+    public function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+    }
+
+    /**
+     * Get certificate generator
+     *
+     * @return tool_certificate_generator
+     */
+    protected function get_generator(): tool_certificate_generator {
+        return $this->getDataGenerator()->get_plugin_generator('tool_certificate');
+    }
+
+    /**
+     * Creates a template whose page holds one paragraph.
+     *
+     * @param array $data the form data of the paragraph, over defaults
+     * @return element the element
+     */
+    protected function create_paragraph(array $data = []): element {
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $data += [
+            'name' => 'Paragraph',
+            'text' => 'Certified: {{user:fullname}}',
+            'font' => 'freesans',
+            'fontsize' => 12,
+            'colour' => '#000000',
+            'posx' => 20,
+            'posy' => 30,
+            'refpoint' => 0,
+            'width' => 120,
+            'height' => 40,
+            'textalign' => 'L',
+            'valign' => 'T',
+            'lineheight' => 1.25,
+            'overflow' => element::OVERFLOW_SHRINK,
+            'minfontsize' => 6,
+        ];
+        /** @var element $element */
+        $element = $this->get_generator()->create_element($pageid, 'paragraph', $data);
+        return $element;
+    }
+
+    /**
+     * A PDF that records the HTML of every cell written to it, and writes nothing.
+     *
+     * @param array $written receives the HTML of each cell, in order
+     * @return \pdf
+     */
+    protected function recording_pdf(array &$written): \pdf {
+        $pdf = $this->getMockBuilder(\pdf::class)->onlyMethods(['writeHTMLCell'])->getMock();
+        $pdf->method('writeHTMLCell')->willReturnCallback(function () use (&$written) {
+            $written[] = func_get_arg(4);
+        });
+        $pdf->AddPage('L', [297, 210]);
+        return $pdf;
+    }
+
+    /**
+     * A real PDF on a landscape A4 page, with the line height and paddings the element prints with.
+     *
+     * @return \pdf
+     */
+    protected function real_pdf(): \pdf {
+        $pdf = new \pdf();
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetAutoPageBreak(true, 0);
+        $pdf->AddPage('L', [297, 210]);
+        $pdf->setCellHeightRatio(1.25);
+        $pdf->setCellPaddings(0, 0, 0, 0);
+        return $pdf;
+    }
+
+    /**
+     * Issued by the administrator (as a cron is), the paragraph prints the learner's values.
+     */
+    public function test_render_prints_the_learners_values(): void {
+        $learner = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Souza & Lima']);
+        $this->setAdminUser();
+        $element = $this->create_paragraph([
+            'text' => 'Certified: <b>{{user:fullname}}</b>, code {{issue:code}} <img src="http://example.com/x.png">',
+        ]);
+        $issue = $this->get_generator()->issue($element->get_template(), $learner);
+
+        $written = [];
+        $element->render($this->recording_pdf($written), false, \core_user::get_user($learner->id), $issue);
+
+        $printed = end($written);
+        $this->assertSame("Certified: <b>Ana Souza &amp; Lima</b>, code {$issue->code} ", $printed);
+        $this->assertStringNotContainsString(fullname(get_admin()), $printed);
+    }
+
+    /**
+     * A preview reads the user it is given and no issue; a style keeps its allowed properties through core's cleaning.
+     */
+    public function test_render_preview(): void {
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Bia', 'lastname' => 'Reis']);
+        $element = $this->create_paragraph(['text' => 'Certified: <span style="color: #c00; position: absolute">'
+            . '{{user:fullname}}</span>']);
+
+        $written = [];
+        $element->render($this->recording_pdf($written), true, $user, null);
+
+        $this->assertSame('Certified: <span style="color: #c00;">Bia Reis</span>', end($written));
+    }
+
+    /**
+     * The edit form refuses unknown variables, a box outside the page and values out of their bounds.
+     */
+    public function test_validation(): void {
+        $this->setAdminUser();
+        $form = $this->get_generator()->create_template_and_edit_element_form('paragraph');
+        $valid = [
+            'text' => 'Certified: {{user:fullname}} on {{issue:date|strftimedatefullshort}}',
+            'fontsize' => 12,
+            'width' => 120,
+            'height' => 40,
+            'lineheight' => 1.25,
+            'overflow' => element::OVERFLOW_SHRINK,
+            'minfontsize' => 6,
+        ];
+
+        // Control: the same form accepts valid values.
+        $this->assertSame([], $form->validation($valid, []));
+
+        $errors = $form->validation([
+            'text' => '{{user:nosuchfield}} {{issue:date|nosuchformat}}',
+            'width' => 0,
+            'height' => 1000,
+            'lineheight' => 5,
+            'minfontsize' => 13,
+        ] + $valid, []);
+        $this->assertSame(['text', 'widthgroup', 'heightgroup', 'lineheight', 'minfontsize'], array_keys($errors));
+        $this->assertStringContainsString('{{user:nosuchfield}}, {{issue:date|nosuchformat}}', $errors['text']);
+
+        $errors = $form->validation(['text' => str_repeat('a', element::MAX_TEXT_LENGTH + 1)] + $valid, []);
+        $this->assertSame(['text'], array_keys($errors));
+
+        // The smallest size is not asked for when the text overflows.
+        $errors = $form->validation(['overflow' => element::OVERFLOW_VISIBLE, 'minfontsize' => 99] + $valid, []);
+        $this->assertSame([], $errors);
+    }
+
+    /**
+     * Settings stored by any path print within their bounds.
+     */
+    public function test_settings_are_bounded(): void {
+        $element = $this->create_paragraph();
+        $element->save((object) ['data' => json_encode([
+            'text' => ['not', 'a', 'string'],
+            'height' => -5,
+            'textalign' => 'X',
+            'valign' => 'Q',
+            'lineheight' => 9,
+            'overflow' => 'clip',
+            'minfontsize' => 1,
+        ])]);
+
+        $this->assertSame([
+            'text' => '',
+            'height' => 1,
+            'textalign' => 'L',
+            'valign' => 'T',
+            'lineheight' => element::MAX_LINE_HEIGHT,
+            'overflow' => element::OVERFLOW_SHRINK,
+            'minfontsize' => element::MIN_FONT_SIZE,
+        ], $element->get_settings());
+    }
+
+    /**
+     * The form shows the stored settings.
+     */
+    public function test_prepare_data_for_form(): void {
+        $element = $this->create_paragraph(['valign' => 'M', 'overflow' => element::OVERFLOW_VISIBLE, 'height' => 55]);
+
+        $record = $element->prepare_data_for_form();
+
+        $this->assertSame('M', $record->valign);
+        $this->assertSame(element::OVERFLOW_VISIBLE, $record->overflow);
+        $this->assertSame(55, $record->height);
+        $this->assertSame('Certified: {{user:fullname}}', $record->text);
+    }
+
+    /**
+     * A text taller than the box shrinks until it fits, and the PDF is left as it was.
+     */
+    public function test_layout_shrinks_to_fit(): void {
+        $element = $this->create_paragraph(['width' => 60, 'height' => 20, 'text' => self::LONG_TEXT]);
+        $pdf = $this->real_pdf();
+        $y = $pdf->GetY();
+
+        $layout = $element->get_layout($pdf, self::LONG_TEXT, 'freesans', '');
+
+        $this->assertLessThan(12, $layout['fontsize']);
+        $this->assertGreaterThanOrEqual(6, $layout['fontsize']);
+        $this->assertLessThanOrEqual(20, $layout['height']);
+        $this->assertEquals(30.0, $layout['y']);
+        $this->assertSame(1, $pdf->getNumPages());
+        $this->assertEquals($y, $pdf->GetY());
+
+        // Control: the same text at its own size is taller than the box.
+        $element->save((object) ['data' => json_encode(['overflow' => element::OVERFLOW_VISIBLE] + $element->get_settings())]);
+        $layout = $element->get_layout($pdf, self::LONG_TEXT, 'freesans', '');
+        $this->assertEquals(12, $layout['fontsize']);
+        $this->assertGreaterThan(20, $layout['height']);
+    }
+
+    /**
+     * A text that does not fit even at the smallest size prints at that size.
+     */
+    public function test_layout_stops_at_the_smallest_size(): void {
+        $element = $this->create_paragraph(['width' => 30, 'height' => 5, 'minfontsize' => 10]);
+
+        $layout = $element->get_layout($this->real_pdf(), self::LONG_TEXT, 'freesans', '');
+
+        $this->assertEquals(10, $layout['fontsize']);
+        $this->assertGreaterThan(5, $layout['height']);
+    }
+
+    /**
+     * A short text sits in the middle or at the bottom of the box, and the box follows its reference point.
+     */
+    public function test_layout_alignment(): void {
+        $element = $this->create_paragraph(['valign' => 'M', 'refpoint' => 1, 'posx' => 150, 'width' => 100]);
+        $layout = $element->get_layout($this->real_pdf(), 'One line', 'freesans', '');
+        $this->assertEqualsWithDelta(30 + (40 - $layout['height']) / 2, $layout['y'], 0.001);
+        $this->assertEquals(100.0, $layout['x']);
+
+        $element = $this->create_paragraph(['valign' => 'B', 'refpoint' => 2, 'posx' => 150, 'width' => 100]);
+        $layout = $element->get_layout($this->real_pdf(), 'One line', 'freesans', '');
+        $this->assertEqualsWithDelta(30 + 40 - $layout['height'], $layout['y'], 0.001);
+        $this->assertEquals(50.0, $layout['x']);
+    }
+
+    /**
+     * The editor shows the box at its height, with the current user's values and no markup beyond the allowlist.
+     */
+    public function test_render_html(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Souza']);
+        // Core's user creation strips tags from a name, so the markup is written the way an authentication sync can.
+        $DB->set_field('user', 'lastname', '<b>Souza</b>', ['id' => $user->id]);
+        $user = \core_user::get_user($user->id);
+        $this->assertSame('<b>Souza</b>', $user->lastname);
+        $this->setUser($user);
+        $element = $this->create_paragraph([
+            'text' => '<script>alert(1)</script><table><tr><td>Certified: {{user:fullname}}</td></tr></table>',
+            'height' => 35,
+            'valign' => 'B',
+        ]);
+
+        $html = $element->render_html();
+
+        $this->assertStringContainsString('data-height="35"', $html);
+        $this->assertStringContainsString('justify-content: flex-end;', $html);
+        $this->assertStringContainsString('Certified: Ana &lt;b&gt;Souza&lt;/b&gt;', $html);
+        $this->assertStringNotContainsString('<script', $html);
+        // Core's cleaning keeps a table; the allowlist unwraps it, in the editor as on the certificate.
+        $this->assertStringNotContainsString('<table', $html);
+        $this->assertStringNotContainsString('<td', $html);
+    }
+
+    /**
+     * The edit form renders, with the variables to insert after an empty first choice.
+     */
+    public function test_edit_element_form(): void {
+        $this->setAdminUser();
+        $form = $this->get_generator()->create_template_and_edit_element_form('paragraph');
+
+        $html = $form->render();
+
+        $this->assertStringContainsString('{{user:fullname}}', $html);
+        $this->assertStringContainsString('name="insertvariable"', $html);
+        // The first choice is empty, so picking any variable is a change the module hears.
+        $this->assertSame(1, preg_match('~<select[^>]*name="insertvariable"[^>]*>\s*<option value=""~', $html));
+    }
+}

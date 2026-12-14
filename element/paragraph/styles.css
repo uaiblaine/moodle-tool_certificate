@@ -1,0 +1,6 @@
+.certificateelement-paragraph-box {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    outline: 1px dashed var(--bs-secondary, var(--secondary, #6c757d));
+}

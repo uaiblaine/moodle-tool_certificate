@@ -122,10 +122,23 @@ class element extends \tool_certificate\element {
      */
     public function format_issue_data($issue) {
         $thisdata = json_decode($this->get_data(), true);
+        return self::get_issue_value($issue, (string) $thisdata['display']);
+    }
+
+    /**
+     * Returns the value of one certificate custom field of an issue, as this element prints it.
+     *
+     * Shared with the certificate variables `field:<shortname>` ({@see hook_callbacks}).
+     *
+     * @param \stdClass $issue the issue
+     * @param string $shortname the field's short name
+     * @return string the HTML the field displays, '' when the issue has no value
+     */
+    public static function get_issue_value(\stdClass $issue, string $shortname): string {
         $customfields = issue_handler::create()->get_instance_data($issue->id, true);
         foreach ($customfields as $data) {
-            if ($data->get_field()->get('shortname') === $thisdata['display']) {
-                return $data->export_value();
+            if ($data->get_field()->get('shortname') === $shortname) {
+                return (string) $data->export_value();
             }
         }
         return '';
@@ -137,16 +150,26 @@ class element extends \tool_certificate\element {
      */
     public function format_preview_data() {
         $data = json_decode($this->get_data(), true);
-        if ($field = issue_handler::create()->find_field_by_shortname($data['display'])) {
+        return self::get_preview_value((string) $data['display']);
+    }
+
+    /**
+     * Returns the preview value of one certificate custom field, as this element previews it.
+     *
+     * @param string $shortname the field's short name
+     * @return string the HTML the field displays for its preview value, or the short name without one
+     */
+    public static function get_preview_value(string $shortname): string {
+        if ($field = issue_handler::create()->find_field_by_shortname($shortname)) {
             $value = $field->get_configdata_property('previewvalue');
             $fielddata = data_controller::create(0, null, $field);
             $fielddata->set($fielddata->datafield(), $value);
             $fielddata->set('id', -1);
             if ($expvalue = $fielddata->export_value()) {
-                return $fielddata->export_value();
+                return (string) $expvalue;
             }
         }
-        return $data['display'];
+        return $shortname;
     }
 
     /**
