@@ -57,7 +57,7 @@ final class element_test extends advanced_testcase {
         $certificate1 = $this->get_generator()->create_template((object)['name' => 'Certificate 1']);
         $pageid = $this->get_generator()->create_page($certificate1)->get_id();
         $e = $this->get_generator()->create_element($pageid, 'image');
-        // TODO: make a better test.
+        // A smoke test: rendering must not fail; what is drawn is not checked.
         $this->assertNotEmpty($e->render_html());
 
         // Generate PDF for preview.

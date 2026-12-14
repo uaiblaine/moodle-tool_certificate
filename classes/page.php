@@ -144,7 +144,7 @@ class page {
         $DB->delete_records(\tool_certificate\persistent\element::TABLE, ['pageid' => $this->get_id()]);
 
         $this->persistent->delete();
-        // TODO trigger event.
+        // No event is triggered for a deleted page yet.
     }
 
     /**

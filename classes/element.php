@@ -59,7 +59,8 @@ abstract class element {
     public static function instance(int $id = 0, ?\stdClass $obj = null): element {
         $element = self::instance_from_persistent(new \tool_certificate\persistent\element($id, $obj));
         if (!$element) {
-            throw new \moodle_exception('not found'); // TODO string.
+            // The error has no lang string of its own yet.
+            throw new \moodle_exception('not found');
         }
         return $element;
     }
