@@ -134,6 +134,23 @@ final class native_variables_test extends advanced_testcase {
     }
 
     /**
+     * A preview whose unsaved issue names a field's value prints it, as the fields element previews it.
+     */
+    public function test_preview_prints_the_values_an_unsaved_issue_carries(): void {
+        [$learner] = $this->issue_as_admin();
+        $all = variables::get_all();
+        $unsaved = (object) ['data' => json_encode(['coursefullname' => 'Penal law & practice'])];
+
+        // Control: without the issue's value the preview prints the field's preview value.
+        $this->assertSame('Preview course', $all['field:coursefullname']->resolve($learner, null, true));
+        $this->assertSame('Penal law & practice', $all['field:coursefullname']->resolve($learner, $unsaved, true));
+        $this->assertSame(
+            'Penal law &amp; practice',
+            \certificateelement_program\element::get_preview_value('coursefullname', $unsaved)
+        );
+    }
+
+    /**
      * A custom field hidden from templates is neither offered nor accepted in a new text, and still prints where a
      * saved text names it, as the dynamic field element prints a choice no longer offered.
      */

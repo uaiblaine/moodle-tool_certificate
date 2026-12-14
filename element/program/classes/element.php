@@ -108,7 +108,7 @@ class element extends \tool_certificate\element {
     public function render($pdf, $preview, $user, $issue) {
         global $DB;
         if ($preview) {
-            $display = $this->format_preview_data();
+            $display = $this->format_preview_data($issue);
         } else {
             $display = $this->format_issue_data($issue);
         }
@@ -146,27 +146,41 @@ class element extends \tool_certificate\element {
 
     /**
      * This function generates dummy data and formats it to be displayed for each field type.
+     *
+     * A preview may carry an issue that was never saved, whose `data` holds the values its caller
+     * already knows (a course certificate activity knows its course): a field named there shows that
+     * value, formatted as an issued certificate formats it, and every other field its preview value.
+     *
+     * @param \stdClass|null $issue the unsaved issue of the preview, or null
      * @return string The formated field to be displayed
      */
-    public function format_preview_data() {
+    public function format_preview_data($issue = null) {
         $data = json_decode($this->get_data(), true);
-        return self::get_preview_value((string) $data['display']);
+        return self::get_preview_value((string) $data['display'], $issue);
     }
 
     /**
      * Returns the preview value of one certificate custom field, as this element previews it.
      *
+     * Shared with the certificate variables `field:<shortname>` ({@see hook_callbacks}), so a preview prints the
+     * same value through either. A field the preview's unsaved issue names in its `data` prints that value, as an
+     * issued certificate prints it: "0" as 0 and an empty value as nothing, never the field's name.
+     *
      * @param string $shortname the field's short name
-     * @return string the HTML the field displays for its preview value, or the short name without one
+     * @param \stdClass|null $issue the unsaved issue of the preview, or null
+     * @return string the HTML the field displays for the known or preview value, or the short name without one
      */
-    public static function get_preview_value(string $shortname): string {
+    public static function get_preview_value(string $shortname, ?\stdClass $issue = null): string {
         if ($field = issue_handler::create()->find_field_by_shortname($shortname)) {
-            $value = $field->get_configdata_property('previewvalue');
+            $known = json_decode($issue->data ?? '', true);
+            $isknown = is_array($known) && array_key_exists($shortname, $known);
+            $value = $isknown ? (string) $known[$shortname] : $field->get_configdata_property('previewvalue');
             $fielddata = data_controller::create(0, null, $field);
             $fielddata->set($fielddata->datafield(), $value);
             $fielddata->set('id', -1);
-            if ($expvalue = $fielddata->export_value()) {
-                return (string) $expvalue;
+            $expvalue = (string) $fielddata->export_value();
+            if ($isknown || $expvalue !== '') {
+                return $expvalue;
             }
         }
         return $shortname;

@@ -53,7 +53,7 @@ final class hook_callbacks {
                 format_string($field->get('name'), true, ['context' => $context, 'escape' => false]),
                 $group,
                 fn(\stdClass $user, ?\stdClass $issue, bool $preview): string => variables::plain_from_html(
-                    ($preview || $issue === null) ? element::get_preview_value($shortname)
+                    ($preview || $issue === null) ? element::get_preview_value($shortname, $issue)
                         : element::get_issue_value($issue, $shortname)
                 ),
                 [],
