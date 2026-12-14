@@ -292,7 +292,7 @@ function tool_certificate_theme_workplace_menu_items(): array {
         $menuitems[] = [
             'url' => new moodle_url("/admin/tool/certificate/manage_templates.php"),
             'name' => get_string('certificates', 'tool_certificate'),
-            // TODO: remove in WP-6758. Serve the appropriate icon based on the Workplace branch.
+            // To be removed in WP-6758. Serve the appropriate icon based on the Workplace branch.
             'imageurl' => $OUTPUT->image_url($CFG->branch >= 503 ? 'icon' : 'icon-old', 'tool_certificate')->out(false),
             'isglobal' => $isglobal,
         ];

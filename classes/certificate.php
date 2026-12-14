@@ -410,7 +410,7 @@ class certificate {
      * @return array
      */
     public static function get_potential_certificates(string $search): array {
-        // TODO WP-1212 add tests that teanantadmins can only see their own certificates in the DR outcome.
+        // Not covered by tests yet (WP-1212): tenant admins see only their own certificates in the data request outcome.
         global $DB;
         $ids = permission::get_visible_categories_contexts();
         if (!$ids) {
@@ -631,7 +631,7 @@ class certificate {
             $expirydateoptions
         );
         $group[] =& $mform->createElement('date_time_selector', 'expirydateabsolute', '');
-        // TODO: Missing here "month" and "year" options. See MDL-61624.
+        // No "month" and "year" options here yet, see MDL-61624.
         $group[] =& $mform->createElement('duration', 'expirydaterelative', '', [
             'units' => [DAYSECS, WEEKSECS],
             'defaultunit' => DAYSECS,

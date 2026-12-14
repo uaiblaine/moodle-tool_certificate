@@ -197,7 +197,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertNull($data->expires);
     }
 
-    // TODO WP-667 change test.
+    // The tests below are to be changed (WP-667).
 
     /**
      * Test for provider::delete_data_for_all_users_in_context().

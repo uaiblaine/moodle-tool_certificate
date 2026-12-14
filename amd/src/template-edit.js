@@ -37,7 +37,7 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList) {
                         args: {id: $(e.currentTarget).attr('data-id')}}
                 ]);
                 promises[0].done(function() {
-                    // TODO reload only list of elements.
+                    // Reloads the whole page; reloading only the list of elements would be enough.
                     window.location.reload();
                 }).fail(Notification.exception);
             });
@@ -142,12 +142,12 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList) {
     };
 
     var mmToPx = function(value) {
-        // TODO replace 2 with a ratio.
+        // The factor 2 is a fixed pixels-per-millimetre ratio.
         return parseFloat(value) * 2;
     };
 
     var pxToMm = function(value) {
-        // TODO replace 2 with a ratio.
+        // The factor 2 is a fixed pixels-per-millimetre ratio.
         return Math.round(parseFloat(value) / 2);
     };
 

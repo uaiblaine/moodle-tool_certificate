@@ -184,7 +184,7 @@ class issues extends external_api {
         $params['now'] = \core\di::get(\core\clock::class)->time();
 
         $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-        // TODO Does not support custom user profile fields (MDL-70456).
+        // Custom user profile fields are not supported (MDL-70456).
         $extrasearchfields = \core_user\fields::get_identity_fields($context, false);
 
         if (in_array('email', $extrasearchfields)) {

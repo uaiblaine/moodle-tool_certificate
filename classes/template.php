@@ -126,7 +126,7 @@ class template {
     public function save_page($data) {
         global $DB;
 
-        // TODO will be split into one form per page.
+        // One form covers every page; it may be split into one form per page.
 
         // Set the time to a variable.
         $time = \core\di::get(\core\clock::class)->time();

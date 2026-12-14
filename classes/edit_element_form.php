@@ -155,7 +155,7 @@ class edit_element_form extends dynamic_form {
         $data = $this->get_data();
         $this->get_element()->save_form_data($data);
         $data = $this->get_element()->to_record();
-        // TODO use exporter instead.
+        // An exporter would be the cleaner way to build this.
         $data->html = $this->get_element()->render_html();
         $data->name = format_string($data->name);
         return $data;

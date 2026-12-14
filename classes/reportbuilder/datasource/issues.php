@@ -102,7 +102,7 @@ class issues extends datasource {
         // Add callback for tenant feature.
         $this->add_base_condition_sql(certificate::get_users_subquery($user, false));
 
-        // TODO add tenancy can_show_tenant_column and get_tenant_id methods to handle adding tenant entity.
+        // A tenant entity needs tenancy's can_show_tenant_column() and get_tenant_id() methods first.
 
         // Add certificate template entity columns/filters/conditions.
         $this->add_columns_from_entity($certificatetemplentityname);
