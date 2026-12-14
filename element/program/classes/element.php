@@ -150,12 +150,14 @@ class element extends \tool_certificate\element {
             $fielddata = data_controller::create(0, null, $field);
             $fielddata->set($fielddata->datafield(), $value);
             $fielddata->set('id', -1);
-            if ($expvalue = $fielddata->export_value()) {
+            $expvalue = (string) $fielddata->export_value();
+            if ($isknown) {
+                // A known value prints as the issued certificate prints it: "0" as 0, an empty one as nothing,
+                // never the field's name.
                 return $expvalue;
             }
-            if ($isknown) {
-                // An empty known value prints nothing, as the issued certificate does, not the field's name.
-                return '';
+            if ($expvalue !== '') {
+                return $expvalue;
             }
         }
         return $data['display'];

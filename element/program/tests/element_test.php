@@ -186,6 +186,9 @@ final class element_test extends advanced_testcase {
         $this->assertSame('Grade', $grade->format_preview_data($issue));
         // A field the issue names empty prints nothing, as the issued certificate would, not its name.
         $this->assertSame('', $area->format_preview_data($issue));
+        // A value that reads as false in PHP is still a value.
+        $issue = (object) ['id' => 0, 'data' => json_encode(['coursecustomfield_area' => '0'])];
+        $this->assertSame('0', $area->format_preview_data($issue));
     }
 
     /**
