@@ -17,6 +17,8 @@
 namespace certificateelement_paragraph;
 
 use advanced_testcase;
+use tool_certificate\customfield\issue_handler;
+use tool_certificate\element_helper;
 use tool_certificate_generator;
 
 defined('MOODLE_INTERNAL') || die();
@@ -43,6 +45,7 @@ final class element_test extends advanced_testcase {
     public function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        issue_handler::reset_caches();
     }
 
     /**
@@ -184,6 +187,84 @@ final class element_test extends advanced_testcase {
         // The smallest size is not asked for when the text overflows.
         $errors = $form->validation(['overflow' => element::OVERFLOW_VISIBLE, 'minfontsize' => 99] + $valid, []);
         $this->assertSame([], $errors);
+    }
+
+    /**
+     * A variable the author may not choose is refused however its braces are written, when the text prints it.
+     */
+    public function test_validation_judges_the_text_as_printed(): void {
+        // On, so a check that ran the filters would read one language only.
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        $this->setAdminUser();
+        $form = $this->get_generator()->create_template_and_edit_element_form('paragraph');
+        $data = [
+            'fontsize' => 12,
+            'width' => 120,
+            'height' => 40,
+            'lineheight' => 1.25,
+            'overflow' => element::OVERFLOW_VISIBLE,
+        ];
+        $texts = [
+            'character references' => '&#123;&#123;field:secret}}',
+            'a closing brace as a character reference' => '{{field:secret}&#125;',
+            'a comment' => '{<!---->{field:secret}}',
+            'an unknown tag' => '{<x>{field:secret}}',
+            'an unwrapped link' => '{<a></a>{field:secret}}',
+            'the second language' => '<span lang="en" class="multilang">Secret</span>'
+                . '<span lang="pt" class="multilang">{<!---->{field:secret}}</span>',
+        ];
+        issue_handler::create()->ensure_field_exists('secret', 'text', 'Secret', true, 'Preview secret');
+
+        // Control: while the field is visible on templates, each text is accepted.
+        foreach ($texts as $case => $text) {
+            $this->assertSame([], $form->validation(['text' => $text] + $data, []), $case);
+        }
+
+        $field = issue_handler::create()->find_field_by_shortname('secret');
+        $field->set('configdata', json_encode(['visible' => 0, 'previewvalue' => 'Preview secret']));
+        $field->save();
+        issue_handler::reset_caches();
+
+        foreach ($texts as $case => $text) {
+            $errors = $form->validation(['text' => $text] + $data, []);
+            $this->assertSame(['text'], array_keys($errors), $case);
+            $this->assertStringContainsString('{{field:secret}}', $errors['text'], $case);
+        }
+
+        // What is stored is still checked: a variable broken by markup the cleaning removes is reported as written,
+        // and so is one that never prints.
+        foreach (['{{user:<x>fullname}}', '<!-- {{user:nosuchfield}} -->'] as $text) {
+            $errors = $form->validation(['text' => $text] + $data, []);
+            $this->assertSame(['text'], array_keys($errors), $text);
+        }
+
+        // One mistake is listed once, as written.
+        $errors = $form->validation(['text' => '{{a & b}}'] + $data, []);
+        $this->assertSame(1, substr_count($errors['text'], '{{a '));
+    }
+
+    /**
+     * A filter that joins braces the text keeps apart makes no variable, and a variable the text writes prints.
+     */
+    public function test_a_filter_makes_no_variable(): void {
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        set_config('allowfilters', 'multilang', 'tool_certificate');
+        issue_handler::create()->ensure_field_exists('secret', 'text', 'Secret', false, 'Preview secret');
+        $learner = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Souza']);
+        $this->setAdminUser();
+        $split = '{<span lang="en" class="multilang"></span><span lang="pt" class="multilang"></span>{field:secret}}';
+        $element = $this->create_paragraph(['text' => $split]);
+        $issue = $this->get_generator()->issue($element->get_template(), $learner, null, ['secret' => 'Classified']);
+        $issue = \tool_certificate\template::get_issue_from_code($issue->code);
+
+        // The precondition: the filter does join the braces.
+        $this->assertStringContainsString('{{field:secret}}', element_helper::format_text($split));
+        $this->assertStringNotContainsString('Classified', $element->get_html($learner, $issue, false));
+
+        // Control: written whole, in each language of a multilingual text, the variable of a saved text prints.
+        $element = $this->create_paragraph(['text' => '<span lang="en" class="multilang">Mark: {{field:secret}}</span>'
+            . '<span lang="pt" class="multilang">Nota: {{field:secret}}</span>']);
+        $this->assertSame('Mark: Classified', $element->get_html($learner, $issue, false));
     }
 
     /**

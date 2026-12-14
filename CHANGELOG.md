@@ -21,6 +21,10 @@
 - Tests: PHPUnit attributes instead of doc-comment metadata
 - CI: Behat waits twice as long, for 5.3's slow TinyMCE setup on hosted runners
 ### Fixed
+- Paragraph element: the save check reads the text as it prints too, so a variable template authors may not
+  choose is refused when its braces are written as character references or are split by a comment or a tag the
+  cleaning removes. A variable only a filter would form (by removing the markup between its braces) prints no
+  value
 - Fields element (`certificateelement_program`): a preview that carries an unsaved issue (the course certificate
   activity's preview) prints the values that issue holds, the course's name and custom fields among them, instead of
   each field's preview value; a field the issue does not name keeps its preview value

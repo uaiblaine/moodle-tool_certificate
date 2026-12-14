@@ -183,7 +183,7 @@ class element extends \tool_certificate\element {
         $text = (string) ($data['text'] ?? '');
         if (\core_text::strlen($text) > self::MAX_TEXT_LENGTH) {
             $errors['text'] = get_string('errortextlength', $component, self::MAX_TEXT_LENGTH);
-        } else if ($invalid = variables::find_invalid($text, variables::get_all())) {
+        } else if ($invalid = self::find_invalid_variables($text)) {
             $errors['text'] = get_string('errorvariables', $component, s(implode(', ', $invalid)));
         }
 
@@ -215,6 +215,38 @@ class element extends \tool_certificate\element {
         }
 
         return $errors;
+    }
+
+    /**
+     * Lists what a text writes between double braces that may not be saved.
+     *
+     * The text is read twice. As stored, so a variable broken by markup the cleaning removes is reported
+     * instead of printing something else. And as printed without filters, every language of a multilingual
+     * text included, since character references, a comment or a tag the cleaning removes keep braces apart
+     * in what is stored and not in what prints. The printed text is judged only once the stored one passes,
+     * so one mistake is not listed twice in two spellings.
+     *
+     * @param string $text the text
+     * @return string[] the invalid ones, without duplicates
+     */
+    private static function find_invalid_variables(string $text): array {
+        $variables = variables::get_all();
+        return variables::find_invalid($text, $variables)
+            ?: variables::find_invalid(self::unfiltered_html($text), $variables);
+    }
+
+    /**
+     * The text as it prints before any filter runs: where its variables are read from.
+     *
+     * The same steps as {@see self::get_html()}, with every filter off. certificateelement_enrolapply reads a
+     * paragraph this way too.
+     *
+     * @param string $text the text
+     * @return string the HTML
+     */
+    private static function unfiltered_html(string $text): string {
+        $options = ['context' => \context_system::instance(), 'filter' => false];
+        return html_sanitiser::clean(format_text($text, FORMAT_HTML, $options));
     }
 
     /**
@@ -297,6 +329,9 @@ class element extends \tool_certificate\element {
      * is reduced to the allowed tags and styles, and only then the values are put in, escaped, so no value
      * passes through a filter or the sanitiser and none can add markup.
      *
+     * Only a variable the text also writes with the filters off gets a value: a filter may remove markup and
+     * so join braces that the form saw apart, which would print a variable its author may not choose.
+     *
      * @param \stdClass $user the user the certificate is for
      * @param \stdClass|null $issue the issue, or null in a preview
      * @param bool $preview whether this is a preview
@@ -304,9 +339,11 @@ class element extends \tool_certificate\element {
      */
     public function get_html(\stdClass $user, ?\stdClass $issue, bool $preview): string {
         $courseid = (int) ($issue->courseid ?? 0);
-        $html = element_helper::format_text($this->get_settings()['text'], $courseid);
-        $html = html_sanitiser::clean($html);
-        return variables::replace($html, variables::get_all(), $user, $issue, $preview);
+        $text = $this->get_settings()['text'];
+        $html = html_sanitiser::clean(element_helper::format_text($text, $courseid));
+        preg_match_all(variables::TOKEN_PATTERN, self::unfiltered_html($text), $written);
+        $variables = array_intersect_key(variables::get_all(), array_flip($written[1] ?? []));
+        return variables::replace($html, $variables, $user, $issue, $preview);
     }
 
     /**
