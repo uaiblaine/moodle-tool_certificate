@@ -26,7 +26,7 @@ use tool_certificate\my_certificates_table;
 
 defined('MOODLE_INTERNAL') || die;
 
-require_once($CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/adminlib.php');
+require_once($CFG->dirroot . '/admin/tool/certificate/adminlib.php');
 
 if ($hassiteconfig || \tool_certificate\permission::can_view_admin_tree()) {
     $ADMIN->add(

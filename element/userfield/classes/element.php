@@ -111,7 +111,8 @@ class element extends \tool_certificate\element {
 
         if ($field === 'fullname') {
             return fullname($user);
-        } else if (is_number($field)) { // Must be a custom user profile field.
+        } else if (is_number($field)) {
+            // Must be a custom user profile field.
             if ($record = $DB->get_record('user_info_field', ['id' => $field])) {
                 $file = $CFG->dirroot . '/user/profile/field/' . $record->datatype . '/field.class.php';
                 if (file_exists($file)) {
@@ -123,7 +124,8 @@ class element extends \tool_certificate\element {
                     return (string) $pfield->display_data();
                 }
             }
-        } else if (!empty($user->$field)) { // Field in the user table.
+        } else if (!empty($user->$field)) {
+            // Field in the user table.
             return (string) \core_user::clean_field($user->$field, $field);
         }
         return '';

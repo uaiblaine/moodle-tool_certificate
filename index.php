@@ -22,8 +22,9 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-// This file does not need require_login because capability to verify can be granted to guests, skip codechecker here.
-// @codingStandardsIgnoreLine
+// This file does not need require_login: the capability to verify can be granted to guests, and
+// permission::can_verify() below decides.
+// phpcs:disable moodle.Files.RequireLogin.Missing
 require_once('../../../config.php');
 
 $code = optional_param('code', '', PARAM_ALPHANUM); // The code for the certificate we are verifying.

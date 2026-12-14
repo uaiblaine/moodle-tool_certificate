@@ -77,7 +77,8 @@ class element extends \tool_certificate\element {
         // Show image if we found one.
         if ($file) {
             element_helper::render_image($pdf, $this, $file, [], $imageinfo['width'], $imageinfo['height']);
-        } else if ($preview) { // Can't find an image, but we are in preview mode then display default pic.
+        } else if ($preview) {
+            // Can't find an image, but we are in preview mode then display default pic.
             $location = $CFG->dirroot . '/pix/u/f1.png';
             element_helper::render_image(
                 $pdf,

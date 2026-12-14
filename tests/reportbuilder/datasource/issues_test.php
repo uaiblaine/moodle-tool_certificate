@@ -194,7 +194,7 @@ final class issues_test extends core_reportbuilder_testcase {
 
     public function test_upgrade_add_permission_condition_to_reports(): void {
         global $CFG, $DB;
-        require_once($CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/db/upgradelib.php');
+        require_once($CFG->dirroot . '/admin/tool/certificate/db/upgradelib.php');
 
         $this->resetAfterTest();
         $this->setAdminUser();
