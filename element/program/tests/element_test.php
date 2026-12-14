@@ -159,6 +159,36 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A preview that carries an unsaved issue shows the values its data names, and placeholders for the rest.
+     */
+    public function test_format_preview_data_with_known_values(): void {
+        $certificate1 = $this->get_generator()->create_template((object)['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($certificate1)->get_id();
+        $handler = \tool_certificate\customfield\issue_handler::create();
+        $handler->ensure_field_exists('coursefullname', 'text', 'Course full name', true, 'Course full name');
+        $handler->ensure_field_exists('coursegrade', 'text', 'Course grade', true, 'Grade');
+        $handler->ensure_field_exists('coursecustomfield_area', 'text', 'Course: Area', true, 'Area');
+        $element = (object) ['data' => json_encode(['display' => 'coursefullname'])];
+        $fullname = $this->get_generator()->new_element($pageid, 'program', $element);
+        $element = (object) ['data' => json_encode(['display' => 'coursegrade'])];
+        $grade = $this->get_generator()->new_element($pageid, 'program', $element);
+        $element = (object) ['data' => json_encode(['display' => 'coursecustomfield_area'])];
+        $area = $this->get_generator()->new_element($pageid, 'program', $element);
+
+        // Control: without an issue every field shows its preview value.
+        $this->assertSame('Course full name', $fullname->format_preview_data());
+        $this->assertSame('Grade', $grade->format_preview_data());
+        $this->assertSame('Area', $area->format_preview_data());
+
+        $issue = (object) ['id' => 0, 'data' => json_encode(['coursefullname' => 'Ethics & law', 'coursecustomfield_area' => ''])];
+        $this->assertSame('Ethics &amp; law', $fullname->format_preview_data($issue));
+        // A field the issue does not name keeps its preview value.
+        $this->assertSame('Grade', $grade->format_preview_data($issue));
+        // A field the issue names empty prints nothing, as the issued certificate would, not its name.
+        $this->assertSame('', $area->format_preview_data($issue));
+    }
+
+    /**
      * Test save_unique_data
      */
     public function test_save_unique_data(): void {

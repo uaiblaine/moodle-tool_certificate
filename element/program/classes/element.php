@@ -108,7 +108,7 @@ class element extends \tool_certificate\element {
     public function render($pdf, $preview, $user, $issue) {
         global $DB;
         if ($preview) {
-            $display = $this->format_preview_data();
+            $display = $this->format_preview_data($issue);
         } else {
             $display = $this->format_issue_data($issue);
         }
@@ -133,17 +133,29 @@ class element extends \tool_certificate\element {
 
     /**
      * This function generates dummy data and formats it to be displayed for each field type.
+     *
+     * A preview may carry an issue that was never saved, whose `data` holds the values its caller
+     * already knows (a course certificate activity knows its course): a field named there shows that
+     * value, formatted as an issued certificate formats it, and every other field its preview value.
+     *
+     * @param \stdClass|null $issue the unsaved issue of the preview, or null
      * @return string The formated field to be displayed
      */
-    public function format_preview_data() {
+    public function format_preview_data($issue = null) {
         $data = json_decode($this->get_data(), true);
         if ($field = issue_handler::create()->find_field_by_shortname($data['display'])) {
-            $value = $field->get_configdata_property('previewvalue');
+            $known = json_decode($issue->data ?? '', true);
+            $isknown = is_array($known) && array_key_exists($data['display'], $known);
+            $value = $isknown ? (string) $known[$data['display']] : $field->get_configdata_property('previewvalue');
             $fielddata = data_controller::create(0, null, $field);
             $fielddata->set($fielddata->datafield(), $value);
             $fielddata->set('id', -1);
             if ($expvalue = $fielddata->export_value()) {
-                return $fielddata->export_value();
+                return $expvalue;
+            }
+            if ($isknown) {
+                // An empty known value prints nothing, as the issued certificate does, not the field's name.
+                return '';
             }
         }
         return $data['display'];

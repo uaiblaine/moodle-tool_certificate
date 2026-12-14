@@ -11,6 +11,9 @@
 - Tests: PHPUnit attributes instead of doc-comment metadata
 - CI: Behat waits twice as long, for 5.3's slow TinyMCE setup on hosted runners
 ### Fixed
+- Fields element (`certificateelement_program`): a preview that carries an unsaved issue (the course certificate
+  activity's preview) prints the values that issue holds, the course's name and custom fields among them, instead of
+  each field's preview value; a field the issue does not name keeps its preview value
 - Manage certificate templates: the site course is the system level again. Both checks compared its id strictly with
   `SITEID`, which is a string, so the templates report was always created in the site course's context, and
   `?courseid=` with the site course's id opened the course variant of the page. Filters saved on the system page
