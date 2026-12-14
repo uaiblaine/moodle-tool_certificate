@@ -32,7 +32,9 @@ Feature: Being able to manage site templates
       | categorymanager2  | configviewer            | System         |               |
 
   Scenario: Adding a site template
-    When I log in as "admin"
+    # The list of element types is long enough to open upwards, under the navigation bar, in a smaller window.
+    When I change window size to "large"
+    And I log in as "admin"
     When I navigate to "Certificates > Manage certificate templates" in site administration
     And I wait "2" seconds
     And I follow "New certificate template"

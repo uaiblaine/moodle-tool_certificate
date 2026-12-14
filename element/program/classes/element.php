@@ -122,10 +122,23 @@ class element extends \tool_certificate\element {
      */
     public function format_issue_data($issue) {
         $thisdata = json_decode($this->get_data(), true);
+        return self::get_issue_value($issue, (string) $thisdata['display']);
+    }
+
+    /**
+     * Returns the value of one certificate custom field of an issue, as this element prints it.
+     *
+     * Shared with the certificate variables `field:<shortname>` ({@see hook_callbacks}).
+     *
+     * @param \stdClass $issue the issue
+     * @param string $shortname the field's short name
+     * @return string the HTML the field displays, '' when the issue has no value
+     */
+    public static function get_issue_value(\stdClass $issue, string $shortname): string {
         $customfields = issue_handler::create()->get_instance_data($issue->id, true);
         foreach ($customfields as $data) {
-            if ($data->get_field()->get('shortname') === $thisdata['display']) {
-                return $data->export_value();
+            if ($data->get_field()->get('shortname') === $shortname) {
+                return (string) $data->export_value();
             }
         }
         return '';
@@ -143,24 +156,34 @@ class element extends \tool_certificate\element {
      */
     public function format_preview_data($issue = null) {
         $data = json_decode($this->get_data(), true);
-        if ($field = issue_handler::create()->find_field_by_shortname($data['display'])) {
+        return self::get_preview_value((string) $data['display'], $issue);
+    }
+
+    /**
+     * Returns the preview value of one certificate custom field, as this element previews it.
+     *
+     * Shared with the certificate variables `field:<shortname>` ({@see hook_callbacks}), so a preview prints the
+     * same value through either. A field the preview's unsaved issue names in its `data` prints that value, as an
+     * issued certificate prints it: "0" as 0 and an empty value as nothing, never the field's name.
+     *
+     * @param string $shortname the field's short name
+     * @param \stdClass|null $issue the unsaved issue of the preview, or null
+     * @return string the HTML the field displays for the known or preview value, or the short name without one
+     */
+    public static function get_preview_value(string $shortname, ?\stdClass $issue = null): string {
+        if ($field = issue_handler::create()->find_field_by_shortname($shortname)) {
             $known = json_decode($issue->data ?? '', true);
-            $isknown = is_array($known) && array_key_exists($data['display'], $known);
-            $value = $isknown ? (string) $known[$data['display']] : $field->get_configdata_property('previewvalue');
+            $isknown = is_array($known) && array_key_exists($shortname, $known);
+            $value = $isknown ? (string) $known[$shortname] : $field->get_configdata_property('previewvalue');
             $fielddata = data_controller::create(0, null, $field);
             $fielddata->set($fielddata->datafield(), $value);
             $fielddata->set('id', -1);
             $expvalue = (string) $fielddata->export_value();
-            if ($isknown) {
-                // A known value prints as the issued certificate prints it: "0" as 0, an empty one as nothing,
-                // never the field's name.
-                return $expvalue;
-            }
-            if ($expvalue !== '') {
+            if ($isknown || $expvalue !== '') {
                 return $expvalue;
             }
         }
-        return $data['display'];
+        return $shortname;
     }
 
     /**

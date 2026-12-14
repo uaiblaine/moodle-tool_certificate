@@ -733,6 +733,10 @@ class template {
 
         // Store user fullname.
         $data['userfullname'] = fullname($DB->get_record('user', ['id' => $userid]));
+        // The course's dates, as a certificate text prints them (see the course_dates class).
+        if ($courseid && ($coursedates = \tool_certificate\local\course_dates::snapshot((int) $courseid))) {
+            $data[\tool_certificate\local\course_dates::DATA_KEY] = $coursedates;
+        }
         $issue->data = json_encode($data);
 
         // Insert the record into the database.

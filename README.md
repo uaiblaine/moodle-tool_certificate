@@ -61,3 +61,39 @@ To issue certificate:
 
     $template = \tool_certificate\template::instance($templateid);
     $template->issue_certificate(....)
+
+Paragraph element and certificate variables
+-------------------------------------------
+
+The **Paragraph** element (`certificateelement_paragraph`) prints a formatted text in a box of a given width and
+height. Its text is HTML limited to `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<sup>`, `<sub>`, `<small>`, `<span>`,
+`<p>`, `<div>` and `<br>`, with inline styles for colour, weight, italics, underline, alignment, capitalisation,
+line height and a relative font size; images, links and every other tag or style are removed. A text that does not
+fit the box either shrinks its font down to a chosen size or overflows, by the element's setting.
+
+The text takes variables for the values the other elements print, for example:
+
+    A escola certifica que<br><b>{{user:fullname}}</b><br>CPF nº. <i>{{user:profile_cpf}}</i>,
+    concluiu o curso {{field:coursefullname}}, de {{course:startdate}} a {{field:coursecompletiondate}}.
+
+Each value is the issued user's, whoever or whatever generates the PDF (a manual issue, the cron, a regeneration).
+A filter such as FilterCodes cannot do this: filters read the user running the request, the administrator on cron.
+
+| Group | Variables | Read |
+|---|---|---|
+| `user:` | `fullname`, `firstname`, `lastname`, `email`, `username`, `idnumber`, `institution`, `department`, ... (the user field element's columns), `profile_<shortname>` per custom profile field, `legalname` | when the PDF is generated, as the user field and legal name elements read them |
+| `issue:` | `date`, `expiry`, `code`, `verifyurl` | from the issue |
+| `field:` | `<shortname>` per certificate custom field visible on templates (`coursefullname`, `coursecompletiondate`, `coursegrade`, ...) | the values the issuing plugin stored with the issue |
+| `course:` | `startdate`, `enddate` | copied into the issue's data when it is created in a course |
+
+A date takes a format after a bar: `{{issue:date|strftimedatefullshort}}`. The element's form lists the variables
+and refuses a text that names an unknown one, or a custom field not visible on templates; a text saved before a field
+was hidden still prints it, as the dynamic field element does.
+
+Other plugins add variables through the hook `\tool_certificate\hook\collect_variables`: register a callback in
+`db/hooks.php` and call `$hook->add(new \tool_certificate\local\variable($key, $label, $group, $resolver))`, where
+`$resolver($user, $issue, $preview, $format)` returns plain text. On a site whose tool_certificate has no such hook,
+core never calls the callback.
+
+The element stores no personal data. The course dates are stored in `tool_certificate_issues.data`, beside the
+user's full name the issue already keeps there.

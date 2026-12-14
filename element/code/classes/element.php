@@ -111,6 +111,22 @@ class element extends \tool_certificate\element {
     }
 
     /**
+     * Returns the code this element prints.
+     *
+     * Shared with the certificate variables `issue:code` and `issue:verifyurl` ({@see hook_callbacks}).
+     *
+     * @param \stdClass $user the user we are rendering this for
+     * @param \stdClass|null $issue the issue, or null in a preview (a new code for the user)
+     * @return string
+     */
+    public static function get_code(\stdClass $user, ?\stdClass $issue): string {
+        if ($issue === null) {
+            return \tool_certificate\certificate::generate_code($user->id);
+        }
+        return (string) $issue->code;
+    }
+
+    /**
      * Handles rendering the element on the pdf.
      *
      * @param \pdf $pdf the pdf object
@@ -119,11 +135,7 @@ class element extends \tool_certificate\element {
      * @param \stdClass $issue the issue we are rendering
      */
     public function render($pdf, $preview, $user, $issue) {
-        if ($preview) {
-            $code = \tool_certificate\certificate::generate_code($user->id);
-        } else {
-            $code = $issue->code;
-        }
+        $code = self::get_code($user, $preview ? null : $issue);
 
         if (json_decode($this->get_data())->display == self::DISPLAY_QRCODE) {
             $this->render_qrcode($pdf, $code);

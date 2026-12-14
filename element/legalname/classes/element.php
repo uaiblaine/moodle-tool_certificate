@@ -38,6 +38,18 @@ class element extends \tool_certificate\element {
      * @return string the name, escaped for HTML (both renderers take HTML)
      */
     protected function get_legal_name(\stdClass $user): string {
+        return s(self::get_plain_legal_name($user));
+    }
+
+    /**
+     * Returns the first and last name of a user, in the current language's order, as plain text.
+     *
+     * Shared with the certificate variable `user:legalname` ({@see hook_callbacks}).
+     *
+     * @param \stdClass $user the user
+     * @return string the name, not escaped
+     */
+    public static function get_plain_legal_name(\stdClass $user): string {
         // The language string may name any name field (some languages add the middle name), so all
         // of them are passed, cleaned the way the user field element cleans a user column.
         $names = new \stdClass();
@@ -45,7 +57,7 @@ class element extends \tool_certificate\element {
             $value = isset($user->$field) ? (string) $user->$field : '';
             $names->$field = $value === '' ? '' : \core_user::clean_field($value, $field);
         }
-        return s(trim(get_string('fullnamedisplay', 'core', $names)));
+        return trim(get_string('fullnamedisplay', 'core', $names));
     }
 
     /**

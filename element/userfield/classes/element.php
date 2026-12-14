@@ -27,13 +27,12 @@ use core_user\fields;
  */
 class element extends \tool_certificate\element {
     /**
-     * This function renders the form elements when adding a certificate element.
+     * Returns the columns of the user table this element may print, with their names.
      *
-     * @param \MoodleQuickForm $mform the edit_form instance
+     * @return array column (or `fullname`) => display name
      */
-    public function render_form_elements($mform) {
-        // Get the user profile fields.
-        $userfields = [
+    public static function get_user_columns(): array {
+        return [
             'fullname' => fields::get_display_name('fullname'),
             'firstname' => fields::get_display_name('firstname'),
             'lastname' => fields::get_display_name('lastname'),
@@ -49,6 +48,16 @@ class element extends \tool_certificate\element {
             'phone2' => fields::get_display_name('phone2'),
             'address' => fields::get_display_name('address'),
         ];
+    }
+
+    /**
+     * This function renders the form elements when adding a certificate element.
+     *
+     * @param \MoodleQuickForm $mform the edit_form instance
+     */
+    public function render_form_elements($mform) {
+        // Get the user profile fields.
+        $userfields = self::get_user_columns();
 
         // Get the user custom fields.
         $arrcustomfields = \availability_profile\condition::get_custom_profile_fields();
@@ -85,10 +94,20 @@ class element extends \tool_certificate\element {
      * @param \stdClass $user the user we are rendering this for
      */
     protected function get_user_field_value($user) {
-        global $CFG, $DB;
+        return self::get_field_value($user, (string) $this->get_data());
+    }
 
-        // The user field to display.
-        $field = $this->get_data();
+    /**
+     * Returns the value of one user field, as this element prints it.
+     *
+     * Shared with the certificate variables of {@see hook_callbacks}, so both print the same value.
+     *
+     * @param \stdClass $user the user we are rendering this for
+     * @param string $field `fullname`, a column of the user table, or the id of a custom profile field
+     * @return string the value; a custom profile field's is the HTML it displays
+     */
+    public static function get_field_value(\stdClass $user, string $field): string {
+        global $CFG, $DB;
 
         if ($field === 'fullname') {
             return fullname($user);
@@ -101,11 +120,11 @@ class element extends \tool_certificate\element {
                     $class = "profile_field_{$record->datatype}";
                     /** @var \profile_field_base $pfield */
                     $pfield = new $class($record->id, $user->id);
-                    return $pfield->display_data();
+                    return (string) $pfield->display_data();
                 }
             }
         } else if (!empty($user->$field)) { // Field in the user table.
-            return \core_user::clean_field($user->$field, $field);
+            return (string) \core_user::clean_field($user->$field, $field);
         }
         return '';
     }

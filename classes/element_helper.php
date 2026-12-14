@@ -716,6 +716,55 @@ class element_helper {
     }
 
     /**
+     * Returns the date formats a certificate offers, each mapped to an example.
+     *
+     * One list for the date element and for every date a certificate text prints as a variable.
+     *
+     * @return array format name => the same example date in that format
+     */
+    public static function get_date_formats(): array {
+        // Hard-code date so users can see the difference between short dates with and without the leading zero.
+        // Eg. 06/07/18 vs 6/07/18.
+        $date = 1530849658;
+
+        $dateformats = [];
+
+        $strdateformats = [
+            'strftimedate',
+            'strftimedatefullshort',
+            'strftimedatefullshortwleadingzero',
+            'strftimedateshort',
+            'strftimedaydate',
+            'strftimedayshort',
+            'strftimemonthyear',
+        ];
+
+        foreach ($strdateformats as $strdateformat) {
+            $dateformats[$strdateformat] = self::format_date($date, $strdateformat);
+        }
+
+        return $dateformats;
+    }
+
+    /**
+     * Returns a date in one of the formats of {@see self::get_date_formats()}.
+     *
+     * @param int $date the timestamp
+     * @param string $dateformat the format name; any other value prints `strftimedate`
+     * @return string
+     */
+    public static function format_date(int $date, string $dateformat): string {
+        if ($dateformat == 'strftimedatefullshortwleadingzero') {
+            $certificatedate = userdate($date, get_string('strftimedatefullshort', 'langconfig'), 99, false);
+        } else if (get_string_manager()->string_exists($dateformat, 'langconfig')) {
+            $certificatedate = userdate($date, get_string($dateformat, 'langconfig'));
+        } else {
+            $certificatedate = userdate($date, get_string('strftimedate', 'langconfig'));
+        }
+        return $certificatedate;
+    }
+
+    /**
      * Filters that are allowed to apply when generating PDFs
      *
      * @return array
