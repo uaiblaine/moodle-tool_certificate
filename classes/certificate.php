@@ -509,7 +509,7 @@ class certificate {
             'data' => json_encode(['width' => 0, 'height' => 0, 'isbackground' => true]), 'sequence' => 1, ];
         $element = new \tool_certificate\persistent\element(0, (object)$elementrecord);
         $element->save();
-        self::create_demo_element_file($element->get('id'), "{$CFG->dirroot}/{$CFG->admin}/tool/certificate/pix/background.jpg");
+        self::create_demo_element_file($element->get('id'), "{$CFG->dirroot}/admin/tool/certificate/pix/background.jpg");
 
         $str = get_string('demotmplawardedto', 'tool_certificate');
         $elementrecord = ['pageid' => $page->get_id(), 'name' => $str, 'element' => 'text', 'data' => $str, 'font' => 'freesans',
@@ -563,7 +563,7 @@ class certificate {
             'data' => json_encode(['width' => 50, 'height' => 0, 'isbackground' => false]), 'sequence' => 9, ];
         $element = new \tool_certificate\persistent\element(0, (object)$elementrecord);
         $element->save();
-        self::create_demo_element_file($element->get('id'), "{$CFG->dirroot}/{$CFG->admin}/tool/certificate/pix/signature.png");
+        self::create_demo_element_file($element->get('id'), "{$CFG->dirroot}/admin/tool/certificate/pix/signature.png");
 
         $elementrecord = ['pageid' => $page->get_id(), 'name' => 'Mary Jones', 'element' => 'text', 'font' => 'freesansb',
             'fontsize' => 12, 'data' => 'Mary Jones', 'colour' => '#000000', 'posx' => 141, 'posy' => 181, 'sequence' => 10,
@@ -583,7 +583,7 @@ class certificate {
             'data' => json_encode(['width' => 50, 'height' => 0, 'isbackground' => false]), 'sequence' => 12, ];
         $element = new \tool_certificate\persistent\element(0, (object)$elementrecord);
         $element->save();
-        $wplogo = "{$CFG->dirroot}/{$CFG->admin}/tool/wp/pix/workplacelogo.png";
+        $wplogo = "{$CFG->dirroot}/admin/tool/wp/pix/workplacelogo.png";
         $moodlelogo = "{$CFG->dirroot}/pix/moodlelogo.png";
         if (file_exists($wplogo)) {
             self::create_demo_element_file($element->get('id'), $wplogo);

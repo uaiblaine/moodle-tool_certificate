@@ -30,11 +30,11 @@ use moodle_url;
 
 defined('MOODLE_INTERNAL') || die('Direct access to this script is forbidden.');
 
-require_once($CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/includes/colourpicker.php');
+require_once($CFG->dirroot . '/admin/tool/certificate/includes/colourpicker.php');
 
 \MoodleQuickForm::registerElementType(
     'certificate_colourpicker',
-    $CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/includes/colourpicker.php',
+    $CFG->dirroot . '/admin/tool/certificate/includes/colourpicker.php',
     'moodlequickform_tool_certificate_colourpicker'
 );
 

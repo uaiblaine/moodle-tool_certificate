@@ -46,7 +46,7 @@ final class upgradelib_test extends advanced_testcase {
     public static function setUpBeforeClass(): void {
         global $CFG;
 
-        require_once($CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/db/upgradelib.php');
+        require_once($CFG->dirroot . '/admin/tool/certificate/db/upgradelib.php');
         parent::setUpBeforeClass();
     }
 

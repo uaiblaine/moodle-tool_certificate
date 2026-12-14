@@ -129,7 +129,7 @@ class plugin_manager {
             }
             $row[] = $movelinks;
 
-            $exists = file_exists($CFG->dirroot . '/' . $CFG->admin . '/tool/certificate/element/' . $plugin . '/settings.php');
+            $exists = file_exists($CFG->dirroot . '/admin/tool/certificate/element/' . $plugin . '/settings.php');
             if ($row[1] != '' && $exists) {
                 $row[] = \html_writer::link(new \moodle_url(
                     '/admin/settings.php',
