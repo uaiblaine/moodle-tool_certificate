@@ -35,15 +35,18 @@ use context_system;
  */
 class certificate {
     /**
-     * Formats a string
+     * Formats a template name for a cell, which is printed as HTML: escaped once, filtered in the template's context.
+     *
+     * Needs the template's 'contextid' in the row (the column selects it); without it the site context is the
+     * fallback.
      *
      * @param string $value
      * @param stdClass $row
      * @return string
      */
     public static function format_string(string $value, stdClass $row): string {
-        $context = $row->contextid ?? context_system::instance();
-        return format_string($value, true, ['context' => $context, 'escape' => false]);
+        $context = !empty($row->contextid) ? \core\context::instance_by_id((int) $row->contextid) : context_system::instance();
+        return format_string($value, true, ['context' => $context]);
     }
 
     /**

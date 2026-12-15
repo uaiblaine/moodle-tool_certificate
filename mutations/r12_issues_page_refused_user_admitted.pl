@@ -1,0 +1,1 @@
+s/if \(!\$template \|\| !\$template->can_view_issues\(\)\) \{\n            throw new \\moodle_exception\('issueormangenotallowed'/if (!\$template) {\n            throw new \\moodle_exception('issueormangenotallowed'/;

@@ -110,6 +110,19 @@
   course's size limit, as the form's file managers allow (the draft save enforces the number of files, their size
   and subfolders, not the accepted file types); a request that skipped the form stored every file of its draft areas
 - The Marketplace release workflow pins the called workflow to a commit and declares read-only permissions
+- Custom reports (report builder): the template name column escapes the name once, as the HTML cell it is, and
+  formats it in the template's own context instead of the site's
+- The issue lists (`certificate::get_issues_for_template()`, `get_issues_for_course()`, `get_issues_for_user()`)
+  accept only a comma list of listed columns with an optional direction as their sort, and throw a
+  `coding_exception` for anything else; no caller passed user input
+- Moving an element (`tool_certificate_update_element`) refuses a position beyond its page's width or height, or
+  further off the top or left edge than the page's own size (the editor lets an element sit partly off those edges),
+  before writing
+- The issues page answers a template id that names nothing as it answers one whose issues the user may not view
+- Digital signature element: removing the signing certificate removes its encrypted passphrase from the element's data
+  in the same save
+- The pages of a template pass the escaped name to the page heading on purpose. This was not exploitable: core cleans
+  a heading set without formatting, so the plain name printed the same
 ### Fixed
 - The privacy export keeps two issues of one template apart, each in a folder named after its code; the second
   overwrote the first

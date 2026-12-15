@@ -107,6 +107,7 @@ class template extends base {
             ->set_type(column::TYPE_TEXT)
             ->set_is_sortable(true)
             ->add_field("{$certificatetempalias}.name")
+            ->add_field("{$certificatetempalias}.contextid", 'contextid')
             ->add_callback([formatter::class, 'format_string']);
 
         // Column numberofpages.

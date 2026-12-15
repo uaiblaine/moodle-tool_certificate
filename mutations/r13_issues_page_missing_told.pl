@@ -1,0 +1,1 @@
+s/\$record = \$DB->get_record\('tool_certificate_templates', \['id' => \$templateid\]\);\n        \$template = \$record \? self::instance\(0, \$record\) : null;\n        if \(!\$template \|\| !\$template->can_view_issues\(\)\)/\$template = self::instance(\$templateid);\n        if (!\$template->can_view_issues())/;

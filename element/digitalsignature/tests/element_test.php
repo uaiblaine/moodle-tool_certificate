@@ -447,6 +447,43 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * Removing the signing certificate removes its passphrase from the element's data in the same save; a save that
+     * keeps the certificate keeps the passphrase.
+     */
+    public function test_removing_the_signing_certificate_removes_its_passphrase(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $crt = file_get_contents(__DIR__ . '/fixtures/signature_encrypted.crt');
+        $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signature' => $this->draft_area($crt),
+            'signaturepassword' => self::PASSPHRASE,
+        ]);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+        $this->assertNotNull($this->signing_file($id));
+        $this->assertNotEmpty($this->stored_data($id)['signaturepasswordencrypted']);
+
+        // Control: a save that keeps the certificate keeps the passphrase.
+        $this->submit_form(['id' => $id, 'signaturename' => 'Dean']);
+        $this->assertNotNull($this->signing_file($id));
+        $this->assertSame(self::PASSPHRASE, \core\encryption::decrypt($this->stored_data($id)['signaturepasswordencrypted']));
+
+        // The removal box removes the certificate and the passphrase, whether or not the field was filled in again.
+        $this->submit_form(['id' => $id, 'signatureremove' => 1, 'signaturename' => 'Rector']);
+        $this->assertNull($this->signing_file($id));
+        $stored = $this->stored_data($id);
+        $this->assertArrayNotHasKey('signaturepasswordencrypted', $stored);
+        $this->assertArrayNotHasKey('signaturepassword', $stored);
+        $raw = (string) $DB->get_field('tool_certificate_elements', 'data', ['id' => $id]);
+        $this->assertStringNotContainsString('password', $raw);
+        // The rest of the save is written: the control that the save ran.
+        $this->assertSame('Rector', $stored['signaturename']);
+    }
+
+    /**
      * A duplicate copies the signing certificate straight to the copy, never through the duplicator's draft area.
      */
     public function test_a_duplicate_copies_the_signing_certificate_without_a_draft(): void {

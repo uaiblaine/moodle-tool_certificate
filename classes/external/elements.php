@@ -101,6 +101,15 @@ class elements extends external_api {
             foreach ($template->get_pages() as $page) {
                 foreach ($page->get_elements() as $element) {
                     if ($element->get_id() == $params['id']) {
+                        $record = $page->to_record();
+                        // The editor lets an element be dragged partly off the top and left edges, so a position down
+                        // to minus the page's own size is one the interface sends.
+                        if (
+                            $params['posx'] < -$record->width || $params['posx'] > $record->width
+                            || $params['posy'] < -$record->height || $params['posy'] > $record->height
+                        ) {
+                            throw new \invalid_parameter_exception('The position is outside the page');
+                        }
                         $element->save((object)['posx' => $params['posx'], 'posy' => $params['posy']]);
                         return true;
                     }

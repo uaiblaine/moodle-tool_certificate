@@ -209,8 +209,13 @@ class element extends \certificateelement_image\element {
      * @param \stdClass $data the form data
      */
     public function save_form_data(\stdClass $data) {
+        // The signing certificate goes when the removal box is ticked and no new one is uploaded; its passphrase goes
+        // with it, in this save.
+        $signaturedraft = (int) ($data->signature ?? 0);
+        $replacing = $signaturedraft && file_get_draft_area_info($signaturedraft)['filecount'];
+        $removing = !$replacing && !empty($data->signatureremove);
 
-        $data->data = $this->calculate_additional_data($data);
+        $data->data = $this->calculate_additional_data($data, $removing);
 
         \tool_certificate\element::save_form_data($data);
 
@@ -227,8 +232,7 @@ class element extends \certificateelement_image\element {
 
         // The form never copies the stored signing certificate into the draft area, so an empty draft keeps it: only
         // an upload replaces it, and only the removal box removes it.
-        $signaturedraft = (int) ($data->signature ?? 0);
-        if ($signaturedraft && file_get_draft_area_info($signaturedraft)['filecount']) {
+        if ($replacing) {
             file_save_draft_area_files(
                 $signaturedraft,
                 $this->get_template()->get_context()->id,
@@ -237,7 +241,7 @@ class element extends \certificateelement_image\element {
                 $this->get_id(),
                 $this->signaturefilemanageroptions
             );
-        } else if (!empty($data->signatureremove)) {
+        } else if ($removing) {
             get_file_storage()->delete_area_files(
                 $this->get_template()->get_context()->id,
                 'tool_certificate',
@@ -252,9 +256,10 @@ class element extends \certificateelement_image\element {
      * tool_certificate_elements table.
      *
      * @param \stdClass $data the form data
+     * @param bool $removing whether the signing certificate is being removed, which takes its passphrase with it
      * @return string the json encoded array
      */
-    private function calculate_additional_data($data) {
+    private function calculate_additional_data($data, bool $removing = false) {
         $arrtostore = [
             'signaturename' => $data->signaturename,
             'signaturelocation' => $data->signaturelocation,
@@ -275,7 +280,7 @@ class element extends \certificateelement_image\element {
             ];
         }
 
-        $password = $this->get_signature_password_to_store((string) ($data->signaturepassword ?? ''));
+        $password = $removing ? '' : $this->get_signature_password_to_store((string) ($data->signaturepassword ?? ''));
         if ($password !== '') {
             $arrtostore[self::PASSWORD_KEY] = $password;
         }
