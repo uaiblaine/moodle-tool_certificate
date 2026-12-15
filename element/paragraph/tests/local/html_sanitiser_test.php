@@ -38,31 +38,107 @@ final class html_sanitiser_test extends advanced_testcase {
                 'A escola certifica que<br>{{user:fullname}}<br>CPF nº. <i>{{user:username}}</i>, <b>concluiu</b>',
                 'A escola certifica que<br>{{user:fullname}}<br>CPF nº. <i>{{user:username}}</i>, <b>concluiu</b>',
             ],
-            'images, links, scripts and tables go' => [
+            'images, links and scripts go' => [
                 '<p>A <img src="http://example.com/x.png"> <a href="http://example.com">link</a> '
-                    . '<script>alert(1)</script><iframe src="http://example.com"></iframe></p>'
-                    . '<table><tr><td>cell</td></tr></table>',
-                '<p>A  link </p><div>cell</div>',
+                    . '<script>alert(1)</script><iframe src="http://example.com"></iframe></p>',
+                '<p>A  link </p>',
             ],
             'headings are blocks of their own and keep their allowed styles' => [
                 '<h1>Title</h1><h2 class="x" style="text-align: center; margin: 0">Sub</h2>after',
                 '<div>Title</div><div style="text-align: center;">Sub</div>after',
             ],
-            'list items start a line each, the first one as the list does' => [
-                'before<ul><li>first</li><li>second</li></ul>after',
-                'before<div>first<br>second</div>after',
+            'lists are kept, nested ones too' => [
+                'before<ol class="x"><li>a<ul><li>b</li></ul></li><li>c</li></ol>after',
+                'before<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>after',
             ],
-            'a nested list is a block of its own' => [
-                '<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>',
-                '<div>a<div>b</div><br>c</div>',
+            'an item outside a list starts a line' => [
+                'a<li>b</li>',
+                'a<br>b',
             ],
-            'table rows start a line each, header rows included, and their cells are spaced' => [
-                '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>c</td></tr></tbody></table>',
-                '<div>a b<br>c</div>',
+            'an item in a cell without a list is text' => [
+                '<table><tr><td><li>a</li></td></tr></table>',
+                '<table cellpadding="2"><tr><td>a</td></tr></table>',
             ],
-            'the space between tags does not count as a first line' => [
-                "<ul>\n<li>first</li></ul>",
-                "<div>\nfirst</div>",
+            'a table inside a list item becomes lines' => [
+                '<ul><li><table><tr><td>a</td><td>b</td></tr></table></li></ul>',
+                '<ul><li><div>a b</div></li></ul>',
+            ],
+            'a cell holds lines: blocks and list items each start one' => [
+                '<table><tr><td><p style="text-align: center; color: #c00">a</p><p>b</p></td>'
+                    . '<td><ul><li>x</li><li>y</li></ul><ol><li>z</li><li>w</li></ol>end</td></tr></table>',
+                '<table cellpadding="2"><tr><td style="text-align: center;"><span style="color: #c00;">a</span><br>b</td>'
+                    . "<td>\u{2022} x<br>\u{2022} y<br>1. z<br>2. w<br>end</td></tr></table>",
+            ],
+            'a list without items goes, its text stays' => [
+                'a<ul> </ul>b<ol>c</ol>',
+                'a bc',
+            ],
+            'a term list keeps its lines, the first one as the list does' => [
+                "<dl>\n<dt>first</dt><dd>second</dd></dl>",
+                "<div>\nfirst<br>second</div>",
+            ],
+            'a table is kept with cells spaced, its rows without their sections' => [
+                '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>c</td><td>d</td></tr></tbody></table>',
+                '<table cellpadding="2"><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table>',
+            ],
+            'a table keeps its border, spans, widths and cell styles only' => [
+                '<table border="5" width="900" style="width: 900px; border-collapse: collapse" onclick="x">'
+                    . '<tr><td colspan="2" rowspan="9" style="width: 60%; color: #c00">a</td><td width="40%">b</td></tr>'
+                    . '<tr><td style="width: 300px">c</td></tr></table>',
+                '<table border="1" cellpadding="2"><tr><td style="color: #c00;" colspan="2" width="60%">a</td>'
+                    . '<td width="40%">b</td></tr>'
+                    . "<tr><td>\u{00a0}</td><td>\u{00a0}</td><td>c</td></tr></table>",
+            ],
+            'a cell spanning rows leaves blank cells below it, so the columns stay' => [
+                '<table><tr><td>a</td><td rowspan="3">b</td><td>c</td></tr><tr><td>d</td><td>e</td></tr>'
+                    . '<tr><td>f</td><td>g</td></tr></table>',
+                "<table cellpadding=\"2\"><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>d</td><td>\u{00a0}</td><td>e</td></tr>"
+                    . "<tr><td>f</td><td>\u{00a0}</td><td>g</td></tr></table>",
+            ],
+            'a span is bounded' => [
+                '<table><tr><td colspan="500">a</td></tr></table>',
+                '<table cellpadding="2"><tr><td colspan="20">a</td></tr></table>',
+            ],
+            'column widths move to the cells' => [
+                '<table><colgroup><col style="width: 70%;"><col width="30%"></colgroup>'
+                    . '<tr><td>a</td><td>b</td></tr></table>',
+                '<table cellpadding="2"><tr><td width="70%">a</td><td width="30%">b</td></tr></table>',
+            ],
+            'short rows are filled, so no cell is lost' => [
+                '<table><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>',
+                "<table cellpadding=\"2\"><tr><td>a</td><td>\u{00a0}</td></tr><tr><td>b</td><td>c</td></tr></table>",
+            ],
+            'what is not a row or a cell moves before the table' => [
+                '<table><caption>Title</caption>loose<tr>more<td>a</td></tr><tr></tr></table>',
+                '<div>Title</div>loosemore<table cellpadding="2"><tr><td>a</td></tr></table>',
+            ],
+            'a table without cells goes' => [
+                'a<table></table><table><tbody><tr></tr></tbody></table>b',
+                'ab',
+            ],
+            'a table inside a table becomes lines' => [
+                '<table><tr><td><table><tr><td>x</td><td>y</td></tr></table></td><td>b</td></tr></table>',
+                '<table cellpadding="2"><tr><td>x y</td><td>b</td></tr></table>',
+            ],
+            'a table with too many columns becomes lines' => [
+                '<table><tr>' . str_repeat('<td>a</td>', 21) . '</tr></table>',
+                '<div>' . rtrim(str_repeat('a ', 21)) . '</div>',
+            ],
+            'cells and rows outside a table are text' => [
+                '<div><tr><td>x</td><td>y</td></tr></div>',
+                '<div><br>x y</div>',
+            ],
+            'an empty item goes, and what it leaves empty' => [
+                '<ul><li></li><li><img src="x.png"></li><li>b</li></ul><ol><li><ul><li></li></ul></li></ol>end',
+                '<ul><li>b</li></ul>end',
+            ],
+            'an emptied cell keeps its closing tag' => [
+                '<table><tr><td><ul><li></li></ul></td></tr></table>',
+                "<table cellpadding=\"2\"><tr><td></td></tr></table>",
+            ],
+            'a table with too many cells becomes lines' => [
+                '<table><tr><td colspan="20">a</td></tr>' . str_repeat('<tr><td>b</td></tr>', 50) . '</table>',
+                '<div>a' . str_repeat('<br>b', 50) . '</div>',
             ],
             'a rule is a line break' => ['a<hr>b', 'a<br>b'],
             'other blocks are blocks of their own' => [
@@ -119,5 +195,85 @@ final class html_sanitiser_test extends advanced_testcase {
     #[\PHPUnit\Framework\Attributes\DataProvider('clean_provider')]
     public function test_clean(string $html, string $expected): void {
         $this->assertSame($expected, html_sanitiser::clean($html));
+    }
+
+    /**
+     * Lists written as lines keep their bullets, numbers and levels, and nothing else changes.
+     */
+    public function test_lists_to_lines(): void {
+        $html = html_sanitiser::clean('<p>Intro</p><ol><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ol><p>End</p>');
+        $this->assertSame(2, html_sanitiser::list_depth($html));
+        $this->assertSame(
+            "<p>Intro</p><br>1. a<br>\u{00a0}\u{00a0}\u{00a0}\u{00a0}\u{2022} b<br>"
+                . "\u{00a0}\u{00a0}\u{00a0}\u{00a0}\u{2022} c<br>2. d<br><p>End</p>",
+            html_sanitiser::lists_to_lines($html)
+        );
+        $this->assertSame(0, html_sanitiser::list_depth('<p>no list</p>'));
+        $this->assertSame(1, html_sanitiser::list_depth('<ul><li>a</li></ul><ol><li>b</li></ol>'));
+    }
+
+    /**
+     * A value of a variable keeps no font size, so it cannot multiply the size around it.
+     */
+    public function test_clean_without_sizes(): void {
+        $this->assertSame(
+            '<span style="color: #c00;">a</span><ul><li>b</li></ul>',
+            html_sanitiser::clean(
+                '<span style="font-size: 2em; color: #c00">a</span><ul><li style="font-size: 3em">b</li></ul>',
+                false
+            )
+        );
+    }
+
+    /**
+     * The cells of all the tables of a text count together.
+     */
+    public function test_tables_share_the_cell_limit(): void {
+        $table = '<table>' . str_repeat('<tr><td colspan="20">a</td></tr>', 30) . '</table>';
+
+        $html = html_sanitiser::clean($table . $table);
+
+        $this->assertSame(1, substr_count($html, '<table'));
+    }
+
+    /**
+     * Broken lists and tables that would make TCPDF raise errors print cleanly once cleaned.
+     */
+    public function test_cleaned_markup_prints_without_errors(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/pdflib.php');
+        $broken = [
+            '<div><td>loose</td><li>item</li><tr><td>row</td></tr></div>',
+            '<table></table><table><tr></tr></table><ul></ul>end',
+            '<table border="1">loose<tr>more<td>a</td></tr></table>',
+            '<table border="1"><tr><td rowspan="50">a</td><td colspan="50">b</td></tr><tr><td>c</td></tr></table>',
+            '<table border="1"><tr><td>a</td></tr><tr><td>b</td><td>c</td><td>d</td></tr></table>',
+            '<table><tbody><tr><td rowspan="3">a</td></tr></tbody></table><ul><table><li>x</li></table></ul>',
+            '<table><tr><td><ul><li></li></ul></td></tr></table><ul><li></li><li>b</li></ul>',
+            '<table><tr><td><sup><td></td></sup></td></tr></table>',
+            '<table><tr><td><div><tr><td>x</td></tr></div></td></tr></table>',
+            '<table><tr><td><col width="5%">x</td></tr></table>',
+            '<ul><table><tr><th>a<br><li>b </li></th></tr></table></ul>',
+            'x<table border="1"><tr><td></td><td></td><td></td><th><ol><li><br></li></ol></th></tr></table>',
+            '<table><thead><tr><th><div><div>x</div></div><br><sup><div>y</div></sup></th></tr></thead></table>',
+        ];
+        $pdf = new \pdf();
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->AddPage();
+        $errors = [];
+        set_error_handler(function (int $number, string $message) use (&$errors): bool {
+            $errors[] = $message;
+            return true;
+        });
+        try {
+            foreach ($broken as $html) {
+                $pdf->writeHTMLCell(100, 0, 10, null, html_sanitiser::clean($html), 0, 1);
+            }
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $errors);
     }
 }

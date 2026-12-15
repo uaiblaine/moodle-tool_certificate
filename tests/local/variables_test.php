@@ -170,6 +170,37 @@ final class variables_test extends advanced_testcase {
     }
 
     /**
+     * A rich variable prints its plain text, escaped, unless the caller gives what cleans its HTML.
+     */
+    public function test_replace_rich_value(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $rich = new variable(
+            'test:list',
+            'List',
+            'Test',
+            fn(): string => '* {{test:other}}',
+            [],
+            true,
+            fn(): string => '<ul><li>{{test:other}}</li></ul>'
+        );
+        $known = ['test:list' => $rich, 'test:other' => $this->fixed('test:other', 'SECRET')];
+        $cleaner = fn(string $html): string => $html . '<!--cleaned-->';
+        $clean = '<ul><li>{{test:other}}</li></ul><!--cleaned-->';
+
+        $this->assertSame('<p>* {{test:other}}</p>', variables::replace('<p>{{test:list}}</p>', $known, $user, null, false));
+
+        // A paragraph holding only the variable gives way to the block; one with a style stays, as a div.
+        $replace = fn(string $html): string => variables::replace($html, $known, $user, null, false, $cleaner);
+        $this->assertSame($clean, $replace('<p> {{test:list}} </p>'));
+        $this->assertSame(
+            '<div style="text-align: center;">' . $clean . '</div>',
+            $replace('<p style="text-align: center;">{{test:list}}</p>')
+        );
+        $this->assertSame("<p>List: {$clean}</p>", $replace('<p>List: {{test:list}}</p>'));
+        $this->assertSame('<p>SECRET </p>', $replace('<p>{{test:other}} </p>'));
+    }
+
+    /**
      * The picker lists only the listed variables, by group.
      */
     public function test_get_options(): void {

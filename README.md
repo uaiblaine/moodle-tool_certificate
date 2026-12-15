@@ -67,11 +67,17 @@ Paragraph element and certificate variables
 
 The **Paragraph** element (`certificateelement_paragraph`) prints a formatted text in a box of a given width and
 height. Its text is HTML limited to `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<sup>`, `<sub>`, `<small>`, `<span>`,
-`<p>`, `<div>` and `<br>`, with inline styles for colour, weight, italics, underline, alignment, capitalisation,
+`<p>`, `<div>`, `<br>`, lists (`<ul>`, `<ol>`, `<li>`) and tables (`<table>`, `<thead>`, `<tbody>`, `<tfoot>`,
+`<tr>`, `<th>`, `<td>`), with inline styles for colour, weight, italics, underline, alignment, capitalisation,
 line height and a relative font size; images, links and every other tag or style are removed, the text of a removed
-tag kept. Headings, lists, tables and other block tags become a `<div>` each, and every list item or table row starts a
-line, so pasted text does not run together (the cells of a row are separated by a space). A text that does not fit the box either shrinks its font down to a
-chosen size or overflows, by the element's setting.
+tag kept. A table has a grid when it has a border; its cells keep their column spans and their widths in percent
+(cells merged across rows print apart, the lower ones empty), and short rows are filled with empty cells. A cell holds
+lines of text: a list or paragraphs in a cell print as lines, items with a bullet or their number. A table inside a
+list or a table, with more than 20 columns or past 1000 cells prints as lines. A list is drawn as one when the box is
+a few indents wide (at 12 pt, about 4 cm for one level and 1.3 cm more for each level below); otherwise its items
+print as lines, with their bullets or numbers. A list stays at the left of a centred text. Headings and other block
+tags become a `<div>` each, so pasted text does not run together. A text that does not fit the box either shrinks its
+font down to a chosen size or overflows, by the element's setting.
 
 The text takes variables for the values the other elements print, for example:
 
@@ -87,6 +93,9 @@ A filter such as FilterCodes cannot do this: filters read the user running the r
 | `issue:` | `date`, `expiry`, `code`, `verifyurl` | from the issue |
 | `field:` | `<shortname>` per certificate custom field visible on templates (`coursefullname`, `coursecompletiondate`, `coursegrade`, ...) | the values the issuing plugin stored with the issue |
 | `course:` | `startdate`, `enddate` | copied into the issue's data when it is created in a course |
+
+A variable of a text-area field (a course's text-area custom field, such as a syllabus, reaches the certificate this
+way) keeps its formatting, reduced to the same tags and styles without font sizes; any other value prints as text.
 
 A date takes a format after a bar: `{{issue:date|strftimedatefullshort}}`. The element's form lists the variables
 and refuses a text that names an unknown one, or a custom field not visible on templates; a text saved before a field

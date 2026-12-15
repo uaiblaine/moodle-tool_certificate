@@ -19,6 +19,7 @@ namespace certificateelement_paragraph;
 use advanced_testcase;
 use tool_certificate\customfield\issue_handler;
 use tool_certificate\element_helper;
+use tool_certificate\local\variables;
 use tool_certificate_generator;
 
 defined('MOODLE_INTERNAL') || die();
@@ -100,6 +101,38 @@ final class element_test extends advanced_testcase {
             $written[] = func_get_arg(4);
         });
         $pdf->AddPage('L', [297, 210]);
+        return $pdf;
+    }
+
+    /**
+     * A real PDF that fails after a few pages, so a text TCPDF would add pages for without end fails a test
+     * instead of taking the memory of the whole run.
+     *
+     * @return \pdf
+     */
+    protected function guarded_pdf(): \pdf {
+        $pdf = new class extends \pdf {
+            /**
+             * Refuses a sixth page. TCPDF's own method name, which the naming rule does not allow.
+             *
+             * @param string $orientation the orientation
+             * @param mixed $format the format
+             * @param bool $tocpage whether it is a table of contents
+             * @return void
+             */
+            public function startPage($orientation = '', $format = '', $tocpage = false) { // phpcs:ignore moodle.NamingConventions
+                if ($this->page >= 5) {
+                    throw new \RuntimeException('Pages without end.');
+                }
+                parent::startPage($orientation, $format, $tocpage);
+            }
+        };
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetAutoPageBreak(true, 0);
+        $pdf->AddPage('L', [297, 210]);
+        $pdf->setCellHeightRatio(1.25);
+        $pdf->setCellPaddings(0, 0, 0, 0);
         return $pdf;
     }
 
@@ -268,6 +301,112 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A course text area keeps its lists and tables, cleaned as the text around it; a text field stays text.
+     */
+    public function test_a_text_area_field_keeps_its_formatting(): void {
+        $handler = issue_handler::create();
+        $handler->ensure_field_exists('syllabus', 'textarea', 'Syllabus', true, '<ul><li>Preview topic</li></ul>');
+        $handler->ensure_field_exists('note', 'text', 'Note', true, 'Preview note');
+        $learner = $this->getDataGenerator()->create_user();
+        $this->setAdminUser();
+        $element = $this->create_paragraph(['text' => '<p>Syllabus:</p><p>{{field:syllabus}}</p><p>{{field:note}}</p>']);
+        $issue = $this->get_generator()->issue($element->get_template(), $learner, null, [
+            'syllabus' => '<ul><li style="font-size: 5em; color: #c00">One</li><li>{{user:email}}</li></ul>'
+                . '<img src="http://example.com/x.png">',
+            'note' => 'Plain note',
+        ]);
+        issue_handler::reset_caches();
+
+        $html = $element->get_html(\core_user::get_user($learner->id), $issue, false);
+
+        $this->assertStringStartsWith(
+            '<p>Syllabus:</p><ul><li style="color: #c00;">One</li><li>{{user:email}}</li></ul>',
+            $html
+        );
+        $this->assertStringNotContainsString('<img', $html);
+        $this->assertStringNotContainsString($learner->email, $html);
+        $this->assertStringContainsString('<p>Plain note</p>', $html);
+        $variables = variables::get_all();
+        $this->assertTrue($variables['field:syllabus']->is_rich());
+        $this->assertFalse($variables['field:note']->is_rich());
+        $this->assertStringContainsString(
+            '<ul><li>Preview topic</li></ul>',
+            $element->get_html($learner, null, true)
+        );
+    }
+
+    /**
+     * A list that leaves TCPDF no room prints, and measures, as lines: drawn as a list it would add pages until
+     * the memory runs out. An ordered list three levels deep in a box 4 cm wide is one TCPDF does that with.
+     */
+    public function test_a_list_without_room_prints_as_lines(): void {
+        global $USER;
+        $this->setAdminUser();
+        $list = str_repeat('<ol><li>abc', 3) . str_repeat('</li></ol>', 3);
+        $element = $this->create_paragraph(['text' => $list, 'width' => 40]);
+
+        // Measured.
+        $layout = $element->get_layout($this->guarded_pdf(), $list, 'freesans', '');
+        $this->assertLessThan(40, $layout['height']);
+
+        // Drawn.
+        $pdf = $this->guarded_pdf();
+        $element->render($pdf, true, $USER, null);
+        $this->assertSame(1, $pdf->getNumPages());
+    }
+
+    /**
+     * Lists are drawn as lists where the box is two indents wider than they are deep.
+     */
+    public function test_lists_are_drawn_where_there_is_room(): void {
+        $method = new \ReflectionMethod(element::class, 'fit_lists');
+        $pdf = $this->real_pdf();
+        $pdf->setFont('freesans', '', 12);
+        $room = 3 * $pdf->GetStringWidth('000000');
+        $list = fn(int $depth): string => str_repeat('<ul><li>a', $depth) . str_repeat('</li></ul>', $depth);
+
+        $this->assertSame($list(1), $method->invoke(null, $pdf, $list(1), $room));
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room - 1));
+        // Each level takes one more indent.
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(2), $room));
+        $this->assertSame($list(2), $method->invoke(null, $pdf, $list(2), 4 * $pdf->GetStringWidth('000000')));
+        // A bigger font takes more room.
+        $pdf->setFont('freesans', '', 24);
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room));
+    }
+
+    /**
+     * A field that holds a table, printed in a cell of the text's own table, becomes lines there.
+     */
+    public function test_a_table_value_in_a_cell_becomes_lines(): void {
+        $handler = issue_handler::create();
+        $handler->ensure_field_exists('syllabus', 'textarea', 'Syllabus', true, '');
+        $learner = $this->getDataGenerator()->create_user();
+        $this->setAdminUser();
+        $element = $this->create_paragraph(['text' => '<table><thead><tr><th>{{field:syllabus}}</th></tr></thead>'
+            . '<tbody><tr><td rowspan="2">{{field:syllabus}}</td><td>y</td></tr><tr><td>x</td></tr></tbody></table>']);
+        $issue = $this->get_generator()->issue($element->get_template(), $learner, null, [
+            'syllabus' => '<table><tr><td>a</td></tr></table>',
+        ]);
+        issue_handler::reset_caches();
+
+        $html = $element->get_html(\core_user::get_user($learner->id), $issue, false);
+
+        $this->assertSame(1, substr_count($html, '<table'));
+        $errors = [];
+        set_error_handler(function (int $number, string $message) use (&$errors): bool {
+            $errors[] = $message;
+            return true;
+        });
+        try {
+            $this->real_pdf()->writeHTMLCell(100, 0, 10, 10, $html, 0, 1);
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame([], $errors);
+    }
+
+    /**
      * Settings stored by any path print within their bounds.
      */
     public function test_settings_are_bounded(): void {
@@ -370,7 +509,8 @@ final class element_test extends advanced_testcase {
         $this->assertSame('<b>Souza</b>', $user->lastname);
         $this->setUser($user);
         $element = $this->create_paragraph([
-            'text' => '<script>alert(1)</script><table><tr><td>Certified: {{user:fullname}}</td></tr></table>',
+            'text' => '<script>alert(1)</script><a href="http://example.com"><img src="http://example.com/x.png"></a>'
+                . '<table onclick="x"><tr><td>Certified: {{user:fullname}}</td></tr></table>',
             'height' => 35,
             'valign' => 'B',
         ]);
@@ -381,9 +521,11 @@ final class element_test extends advanced_testcase {
         $this->assertStringContainsString('justify-content: flex-end;', $html);
         $this->assertStringContainsString('Certified: Ana &lt;b&gt;Souza&lt;/b&gt;', $html);
         $this->assertStringNotContainsString('<script', $html);
-        // Core's cleaning keeps a table; the allowlist unwraps it, in the editor as on the certificate.
-        $this->assertStringNotContainsString('<table', $html);
-        $this->assertStringNotContainsString('<td', $html);
+        // Core's cleaning keeps links, images and a table's attributes; the allowlist does not, in the editor as
+        // on the certificate.
+        $this->assertStringContainsString('<table cellpadding="2"><tr><td>', $html);
+        $this->assertStringNotContainsString('<a ', $html);
+        $this->assertStringNotContainsString('<img', $html);
     }
 
     /**
