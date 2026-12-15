@@ -33,6 +33,16 @@ use tool_certificate\template;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class certificate_renew extends dynamic_form {
+    /** @var string Regenerate every issue of a template */
+    const ACTION_ALL = 'regenerateall';
+    /** @var string Regenerate the issues selected in a list */
+    const ACTION_SELECTED = 'regenerateselectedusers';
+    /** @var string Regenerate one issue */
+    const ACTION_SINGLE = 'regeneratesingleuser';
+
+    /** @var \stdClass[]|null The posted issues once loaded, see {@see self::get_posted_issues()} */
+    protected $postedissues = null;
+
     /**
      * Definition of the form to issue certificates.
      */
@@ -99,42 +109,65 @@ class certificate_renew extends dynamic_form {
      */
     protected function check_access_for_dynamic_submission(): void {
         global $DB;
-
-        $templateid = $this->optional_param('templateid', 0, PARAM_INT);
-        $issues = [];
-        // When selecting users from the list, the template ID is not provided but we can get it from the selected issues.
-        if ($templateid === 0) {
-            $issueids = array_filter(explode(",", $this->optional_param('issueids', '', PARAM_RAW)));
-            if (!$issueids) {
-                throw new \moodle_exception('requiredparam', 'tool_certificate');
+        $actiontype = $this->get_action_type();
+        if ($actiontype === self::ACTION_ALL) {
+            // Every issue of one template: the template's own context decides, and no issue id is read.
+            $templateid = $this->optional_param('templateid', 0, PARAM_INT);
+            if ($templateid <= 0 || !$DB->record_exists('tool_certificate_templates', ['id' => $templateid])) {
+                throw new \moodle_exception('issuenotallowed', 'tool_certificate');
             }
-            $issues = $DB->get_records_list('tool_certificate_issues', 'id', $issueids);
-            if (count($issues) !== count($issueids)) {
-                throw new \moodle_exception('invalidrecord', 'error', '', 'tool_certificate_issues');
-            }
-            $templateid = (int)reset($issues)->templateid;
-        }
-        $template = template::instance($templateid);
-
-        if (!$issues) {
-            // No specific issues selected (e.g. regenerating all issues of the template): check the template's own context.
+            $template = template::instance($templateid);
             if (!$template->can_issue_to_anybody($template->get_context())) {
                 throw new \moodle_exception('issuenotallowed', 'tool_certificate');
             }
             return;
         }
 
-        // Selected issues may belong to different courses: check each distinct context only once.
-        $contexts = [];
-        foreach ($issues as $issue) {
-            $context = \context_course::instance($issue->courseid, IGNORE_MISSING) ?: $template->get_context();
-            $contexts[$context->id] = $context;
-        }
-        foreach ($contexts as $context) {
-            if (!$template->can_issue_to_anybody($context)) {
+        // Each posted issue is decided by its own template and course; a posted template id is not read for these actions.
+        foreach ($this->get_posted_issues() as $issue) {
+            if (!template::can_regenerate_issue($issue)) {
                 throw new \moodle_exception('issuenotallowed', 'tool_certificate');
             }
         }
+    }
+
+    /**
+     * The posted action, one of the ACTION_* constants.
+     *
+     * @return string
+     * @throws \moodle_exception For any other value
+     */
+    protected function get_action_type(): string {
+        $actiontype = $this->optional_param('actiontype', '', PARAM_ALPHA);
+        if (!in_array($actiontype, [self::ACTION_ALL, self::ACTION_SELECTED, self::ACTION_SINGLE], true)) {
+            throw new \moodle_exception('invalidparameter', 'debug');
+        }
+        return $actiontype;
+    }
+
+    /**
+     * The issues the request names, every one of them existing, exactly one for the single-user action.
+     *
+     * @return \stdClass[] Rows of tool_certificate_issues keyed by id
+     * @throws \moodle_exception When an id is missing or names no issue
+     */
+    protected function get_posted_issues(): array {
+        global $DB;
+        if ($this->postedissues === null) {
+            $issueids = array_values(array_unique(array_filter(array_map(
+                'intval',
+                explode(',', $this->optional_param('issueids', '', PARAM_SEQUENCE))
+            ))));
+            if (!$issueids || ($this->get_action_type() === self::ACTION_SINGLE && count($issueids) !== 1)) {
+                throw new \moodle_exception('requiredparam', 'tool_certificate');
+            }
+            $issues = $DB->get_records_list('tool_certificate_issues', 'id', $issueids);
+            if (count($issues) !== count($issueids)) {
+                throw new \moodle_exception('invalidrecord', 'error', '', 'tool_certificate_issues');
+            }
+            $this->postedissues = $issues;
+        }
+        return $this->postedissues;
     }
 
     /**
@@ -145,19 +178,27 @@ class certificate_renew extends dynamic_form {
      * @return void
      */
     public function process_dynamic_submission(): void {
-        global $DB;
         $data = $this->get_data();
+        $actiontype = $this->get_action_type();
 
-        // If we are regenerating a single user, do it now.
-        if ($data->actiontype === 'regeneratesingleuser') {
-            $issue = $DB->get_record('tool_certificate_issues', ['id' => $data->issueids], '*', MUST_EXIST);
+        // Only what check_access_for_dynamic_submission() decided on is acted on: the same issues, or the same template.
+        if ($actiontype === self::ACTION_SINGLE) {
+            $issues = $this->get_posted_issues();
+            $issue = reset($issues);
             $template = template::instance((int)$issue->templateid);
             $template->create_issue_file($issue, true, (bool) $data->sendnotification);
+        } else if ($actiontype === self::ACTION_ALL) {
+            regenerate_certificates::queue(
+                $actiontype,
+                $this->optional_param('templateid', 0, PARAM_INT),
+                [],
+                (bool) $data->sendnotification,
+            );
         } else {
             regenerate_certificates::queue(
-                $data->actiontype,
-                (int)$data->templateid,
-                explode(",", $data->issueids),
+                $actiontype,
+                0,
+                array_keys($this->get_posted_issues()),
                 (bool) $data->sendnotification,
             );
         }
@@ -186,9 +227,10 @@ class certificate_renew extends dynamic_form {
         $templateid = $this->optional_param('templateid', 0, PARAM_INT);
         if ($this->optional_param('actiontype', '', PARAM_ALPHA) !== 'regenerateall') {
             $path = '/admin/tool/certificate/certificates.php';
-            $issueids = explode(",", $this->optional_param('issueids', '', PARAM_RAW));
-            $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueids[0]], '*', MUST_EXIST);
-            $templateid = (int)$issue->templateid;
+            // Read before check_access_for_dynamic_submission(), so a missing issue must not answer differently.
+            $issueids = explode(",", $this->optional_param('issueids', '', PARAM_SEQUENCE));
+            $issue = $DB->get_record('tool_certificate_issues', ['id' => (int) $issueids[0]], 'templateid');
+            $templateid = $issue ? (int) $issue->templateid : 0;
         }
 
         return new moodle_url($path, ['templateid' => $templateid]);

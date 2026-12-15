@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+### Security
+- The issues report is shown only in its template's own context, or in a course certificate activity for the
+  activity's own template; a context or template id the request names no longer widens it to other templates' issues
+- The template details form saves a template only in a context where the user manages templates: a course template
+  stays in its course, a system or category template moves only to a category of the picker, and a new template
+  needs a category of the picker. "New certificate template" on a course page now creates the template in the
+  course's category (the picker starts there), where the course page lists it; it used to create a course template
+  no list showed, which the details form then moved to the system context without asking
+- Regenerating issue files decides each issue by its own template and course, never by a template id posted beside
+  it; the queued regeneration runs as the user who asked for it and checks each issue again. Duplicating a template
+  from the category picker asks the same right in the target as the duplicate web service
 ### Fixed
 - A list in a box too narrow for its indents no longer makes the PDF add pages until the server runs out of memory:
   every element that prints a text (a text-area field of the dynamic fields element, a user's profile field, the

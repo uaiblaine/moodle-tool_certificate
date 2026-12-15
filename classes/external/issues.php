@@ -105,10 +105,10 @@ class issues extends external_api {
         $template = \tool_certificate\template::instance($issue->templateid);
 
         // Make sure the user has the required capabilities.
-        $context = \context_course::instance($issue->courseid, IGNORE_MISSING) ?: $template->get_context();
+        $context = $template->get_issue_context($issue);
         self::validate_context($context);
 
-        if (!$template->can_issue($issue->userid, $context)) {
+        if (!\tool_certificate\template::can_regenerate_issue($issue)) {
             throw new \required_capability_exception($context, 'tool/certificate:issue', 'nopermissions', 'error');
         }
 

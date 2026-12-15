@@ -58,7 +58,8 @@ class regenerate_certificates extends adhoc_task {
         mtrace("Regenerating users certificates. Number of certificates: $numofissues");
         foreach ($issues as $issue) {
             $template = template::instance((int)$issue->templateid);
-            if (!$template->can_issue((int)$issue->id)) {
+            // The task runs as the user who queued it (see queue()), and asks again what the form decided for them.
+            if (!template::can_regenerate_issue($issue)) {
                 mtrace("Skipping issue $issue->id: cannot issue certificate.");
                 continue;
             }
@@ -76,6 +77,7 @@ class regenerate_certificates extends adhoc_task {
      * @param bool $sendnotification
      */
     public static function queue(string $actiontype, int $templateid, array $issueids, bool $sendnotification): void {
+        global $USER;
         $task = new self();
         $task->set_custom_data((object)[
             'actiontype' => $actiontype,
@@ -84,6 +86,7 @@ class regenerate_certificates extends adhoc_task {
             'sendnotification' => $sendnotification,
         ]);
         $task->set_component('tool_certificate');
+        $task->set_userid((int) $USER->id);
         \core\task\manager::queue_adhoc_task($task, true);
     }
 }
