@@ -77,6 +77,7 @@ class template extends persistent_exporter {
             'addbutton' => ['type' => 'bool'],
             'addbuttontitle' => ['type' => 'string'],
             'addbuttonicon' => ['type' => 'bool'],
+            'previewurl' => ['type' => PARAM_URL],
             'elementtypes' => ['type' => 'array'],
         ];
     }
@@ -112,6 +113,13 @@ class template extends persistent_exporter {
             'addbutton' => true,
             'addbuttontitle' => get_string('addcertpage', 'tool_certificate'),
             'addbuttonicon' => true,
+            // The preview the templates list offers, and view.php checks again that the user manages the template.
+            // Keep in step with {@see \tool_certificate\reportbuilder\local\systemreports\templates::add_actions()}.
+            'previewurl' => (new \moodle_url('/admin/tool/certificate/view.php', [
+                'templateid' => $this->get_template()->get_id(),
+                'preview' => 1,
+                'code' => 'previewing',
+            ]))->out(false),
             'elementtypes' => $this->get_element_types(),
         ];
     }

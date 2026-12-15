@@ -164,6 +164,7 @@ $string['posx'] = 'Posição X';
 $string['posx_help'] = 'Essa é a posição em mm, à partir do canto superior esquerdo, na qual você quer que o ponto de referência do elemento fique localizado na direção x.';
 $string['posy'] = 'Posição Y';
 $string['posy_help'] = 'Essa é a posição em mm, à partir do canto superior esquerdo, na qual você quer que o ponto de referência do elemento fique localizado na direção y.';
+$string['previewcertificate'] = 'Pré-visualizar certificado';
 $string['privacy:metadata:core_customfield'] = 'Os valores dos campos personalizados do certificado guardados com cada certificado emitido, como o nome do curso e a nota';
 $string['privacy:metadata:core_files'] = 'O PDF de cada certificado emitido';
 $string['privacy:metadata:tool_certificate:issues'] = 'A lista dos certificados emitidos';
