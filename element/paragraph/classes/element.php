@@ -394,7 +394,7 @@ class element extends \tool_certificate\element {
             0,
             $layout['x'],
             $layout['y'],
-            self::fit_lists($pdf, $html, $layout['width']),
+            element_helper::fit_lists($pdf, $html, $layout['width']),
             0,
             0,
             false,
@@ -484,30 +484,10 @@ class element extends \tool_certificate\element {
     protected static function measure(\pdf $pdf, string $html, float $x, float $y, float $width, string $align): float {
         $pdf->startTransaction();
         $page = $pdf->getPage();
-        $pdf->writeHTMLCell($width, 0, $x, $y, self::fit_lists($pdf, $html, $width), 0, 1, false, true, $align, true);
+        $pdf->writeHTMLCell($width, 0, $x, $y, element_helper::fit_lists($pdf, $html, $width), 0, 1, false, true, $align, true);
         $height = $pdf->getPage() === $page ? $pdf->GetY() - $y : PHP_FLOAT_MAX;
         $pdf->rollbackTransaction(true);
         return $height;
-    }
-
-    /**
-     * Keeps the lists of a text where TCPDF can draw them, and writes them as lines elsewhere.
-     *
-     * TCPDF can add pages for ever, until memory runs out, on a list whose indents leave no room in the box: an
-     * ordered list in a narrow box, or deep lists. The box must be two indents wider than the list is deep. TCPDF's
-     * indent follows the font size the PDF is set to.
-     *
-     * @param \pdf $pdf the pdf object, with the font the text prints in
-     * @param string $html the text, cleaned
-     * @param float $width the width of the box
-     * @return string
-     */
-    private static function fit_lists(\pdf $pdf, string $html, float $width): string {
-        $depth = html_sanitiser::list_depth($html);
-        if ($depth === 0 || $width >= ($depth + 2) * $pdf->GetStringWidth('000000')) {
-            return $html;
-        }
-        return html_sanitiser::lists_to_lines($html);
     }
 
     /**

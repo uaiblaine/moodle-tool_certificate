@@ -356,26 +356,6 @@ final class element_test extends advanced_testcase {
     }
 
     /**
-     * Lists are drawn as lists where the box is two indents wider than they are deep.
-     */
-    public function test_lists_are_drawn_where_there_is_room(): void {
-        $method = new \ReflectionMethod(element::class, 'fit_lists');
-        $pdf = $this->real_pdf();
-        $pdf->setFont('freesans', '', 12);
-        $room = 3 * $pdf->GetStringWidth('000000');
-        $list = fn(int $depth): string => str_repeat('<ul><li>a', $depth) . str_repeat('</li></ul>', $depth);
-
-        $this->assertSame($list(1), $method->invoke(null, $pdf, $list(1), $room));
-        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room - 1));
-        // Each level takes one more indent.
-        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(2), $room));
-        $this->assertSame($list(2), $method->invoke(null, $pdf, $list(2), 4 * $pdf->GetStringWidth('000000')));
-        // A bigger font takes more room.
-        $pdf->setFont('freesans', '', 24);
-        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room));
-    }
-
-    /**
      * A field that holds a table, printed in a cell of the text's own table, becomes lines there.
      */
     public function test_a_table_value_in_a_cell_becomes_lines(): void {

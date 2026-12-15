@@ -237,6 +237,30 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A text-area field with a list is printed in a box too narrow for the list's indents as lines: drawn as a
+     * list, TCPDF adds pages until the memory runs out.
+     */
+    public function test_a_text_area_field_in_a_narrow_box_prints(): void {
+        $handler = \tool_certificate\customfield\issue_handler::create();
+        $handler->ensure_field_exists('syllabus', 'textarea', 'Syllabus', true, '');
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $element = $this->get_generator()->create_element($pageid, 'program', [
+            'display' => 'syllabus', 'font' => 'freesans', 'fontsize' => 12, 'colour' => '#000000',
+            'posx' => 20, 'posy' => 30, 'refpoint' => 0, 'width' => 40,
+        ]);
+        $issue = $this->get_generator()->issue($template, $this->getDataGenerator()->create_user(), null, [
+            'syllabus' => str_repeat('<ol><li>abc', 3) . str_repeat('</li></ol>', 3),
+        ]);
+        \tool_certificate\customfield\issue_handler::reset_caches();
+
+        $pdf = $this->get_generator()->create_guarded_pdf();
+        $element->render($pdf, false, \core_user::get_user($issue->userid), $issue);
+        $this->assertSame(1, $pdf->getNumPages());
+    }
+
+    /**
      * Tests that the edit element form can be initiated without any errors
      */
     public function test_edit_element_form(): void {

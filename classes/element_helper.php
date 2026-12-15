@@ -24,6 +24,8 @@
 
 namespace tool_certificate;
 
+use certificateelement_paragraph\local\html_sanitiser;
+
 /**
  * Class helper.
  *
@@ -88,7 +90,33 @@ class element_helper {
             $w += 0.0001;
         }
         $pdf->setCellPaddings(0, 0, 0, 0);
-        $pdf->writeHTMLCell($w, 0, $x, $y, $content, 0, 0, false, true, $align);
+        $pdf->writeHTMLCell($w, 0, $x, $y, self::fit_lists($pdf, (string) $content, (float) $w), 0, 0, false, true, $align);
+    }
+
+    /**
+     * Keeps the lists of a text where TCPDF can draw them, and writes them as lines elsewhere.
+     *
+     * TCPDF can add pages for ever, until memory runs out, on a list whose indents leave no room in the box: an
+     * ordered list in a narrow box, or deep lists. The box must be two indents wider than the list is deep. TCPDF's
+     * indent follows the font size the PDF is set to, so the font is set before this is called. Every element that
+     * prints text a user wrote (a text-area field, a profile field) writes it through here.
+     *
+     * The list code is the paragraph element's, which a site may have uninstalled: without it the text is kept as it is.
+     *
+     * @param \pdf $pdf the pdf object, with the font the text prints in
+     * @param string $html the text
+     * @param float $width the width of the box, 0 when the text has no box
+     * @return string
+     */
+    public static function fit_lists(\pdf $pdf, string $html, float $width): string {
+        if (!class_exists(html_sanitiser::class)) {
+            return $html;
+        }
+        $depth = html_sanitiser::list_depth($html);
+        if ($depth === 0 || $width >= ($depth + 2) * $pdf->GetStringWidth('000000')) {
+            return $html;
+        }
+        return html_sanitiser::lists_to_lines($html);
     }
 
     /**
