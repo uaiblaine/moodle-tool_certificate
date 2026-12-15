@@ -48,8 +48,7 @@ class details extends dynamic_form {
         if ($this->template === null) {
             $obj = null;
             if (!$id) {
-                $contextid = $this->optional_param('contextid', \context_system::instance()->id, PARAM_INT);
-                $obj = (object)['contextid' => $contextid];
+                $obj = (object)['contextid' => $this->get_new_template_context()->id];
             }
             $this->template = template::instance($id, $obj);
         }
@@ -57,13 +56,69 @@ class details extends dynamic_form {
     }
 
     /**
+     * The context a new template starts in, from the page that opens the form.
+     *
+     * The page posts it, so it is only a key and the default of the category picker: whether the user may create the
+     * template there is decided in {@see self::resolve_target_context()}. Templates are created in the system or a
+     * category, the levels {@see permission::can_create()} and the template lists know; the course page opens the form
+     * in its course's category, so a template created there is listed on that page.
+     *
+     * @return \context
+     * @throws \moodle_exception When the posted context is not one a template can live in
+     */
+    protected function get_new_template_context(): \context {
+        $contextid = $this->optional_param('contextid', \context_system::instance()->id, PARAM_INT);
+        $context = \context::instance_by_id($contextid);
+        if ($context instanceof \context_course) {
+            $context = $context->get_parent_context();
+        }
+        if (!in_array($context->contextlevel, [CONTEXT_SYSTEM, CONTEXT_COURSECAT])) {
+            throw new \moodle_exception('invalidcontext', 'error');
+        }
+        return $context;
+    }
+
+    /**
      * Returns context where this form is used
+     *
+     * An existing template is edited in its own context, whatever the request posts.
      *
      * @return \context
      */
     public function get_context_for_dynamic_submission(): \context {
-        $contextid = $this->optional_param('contextid', \context_system::instance()->id, PARAM_INT);
-        return \context::instance_by_id($contextid);
+        if ($this->optional_param('id', 0, PARAM_INT)) {
+            return $this->get_template()->get_context();
+        }
+        return $this->get_new_template_context();
+    }
+
+    /**
+     * The context the submitted template is saved in, refused unless the user manages templates there.
+     *
+     * A template of the system or of a category changes context only through the category picker, whose list is the
+     * server's ({@see self::get_category_options()}); any other template stays where it is, or for a new one where the
+     * page that opened the form is. A posted context is never the target.
+     *
+     * @param \stdClass $data Submitted data
+     * @return \context
+     * @throws \moodle_exception When the category is not one the picker offers
+     * @throws \required_capability_exception When the user does not manage templates in the target context
+     */
+    protected function resolve_target_context(\stdClass $data): \context {
+        $template = $this->get_template();
+        $options = $this->get_category_options();
+        if ($options) {
+            if (!isset($data->categoryid) || !array_key_exists((int) $data->categoryid, $options)) {
+                throw new \moodle_exception('invalidcategoryid', 'error');
+            }
+            $target = get_category_or_system_context((int) $data->categoryid);
+        } else if ($template->get_id()) {
+            $target = $template->get_context();
+        } else {
+            $target = $this->get_new_template_context();
+        }
+        permission::require_can_manage($target);
+        return $target;
     }
 
     /**
@@ -83,10 +138,11 @@ class details extends dynamic_form {
         if ($categoryoptions = $this->get_category_options()) {
             $mform->addElement('select', 'categoryid', get_string('coursecategory'), $categoryoptions);
             $mform->setType('categoryid', PARAM_INT);
-        } else {
+        } else if (!$this->get_template()->get_id()) {
+            // Only the form that creates a template carries the page's context, and only as a key (see get_template()).
             $mform->addElement('hidden', 'contextid');
             $mform->setType('contextid', PARAM_INT);
-            $mform->setDefault('contextid', $this->get_context_for_dynamic_submission()->id);
+            $mform->setDefault('contextid', $this->get_new_template_context()->id);
         }
 
         $mform->addElement('advcheckbox', 'shared', get_string('availableincourses', 'tool_certificate'));
@@ -158,15 +214,15 @@ class details extends dynamic_form {
         require_once($CFG->dirroot . '/course/lib.php');
         $data = $this->get_data();
 
-        if (isset($data->categoryid)) {
-            $data->contextid = get_category_or_system_context($data->categoryid)->id;
-        }
+        // Decided before the first write: the target context is the server's, and the user must manage templates there.
+        $target = $this->resolve_target_context($data);
         unset($data->categoryid);
+        $data->contextid = (int) $target->id;
         if (!$this->get_template()->get_id()) {
             $this->template = template::create($data);
             $this->template->new_page()->save($data);
         } else {
-            if ($data->contextid !== $this->template->get_context()->id) {
+            if ($data->contextid !== (int) $this->template->get_context()->id) {
                 // Move template files to the new context if the context has changed.
                 $this->template->move_files_to_new_context($data->contextid);
             }
@@ -191,6 +247,7 @@ class details extends dynamic_form {
             $data = template::instance()->new_page()->to_record();
             unset($data->id, $data->templateid);
             $data->contextid = $this->optional_param('contextid', null, PARAM_INT);
+            $data->categoryid = $template->get_category_id();
             $this->set_data($data);
         }
     }

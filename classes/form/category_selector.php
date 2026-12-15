@@ -126,6 +126,8 @@ class category_selector extends dynamic_form {
     public function process_dynamic_submission(): void {
         $data = $this->get_data();
         $context = !empty($data->categoryid) ? \context_coursecat::instance($data->categoryid) : null;
+        // The same rule as the duplicate web service: the user manages templates where the copy goes.
+        $this->get_template()->require_can_duplicate($context ?? $this->get_template()->get_context());
         $this->get_template()->duplicate($context);
     }
 

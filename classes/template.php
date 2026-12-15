@@ -607,6 +607,38 @@ class template {
     }
 
     /**
+     * The context a decision about one issue of this template is taken in.
+     *
+     * An issue made in a course is decided in that course while the course exists, any other in the template's context,
+     * as the issues report, the revoke and regenerate services and the renew form all decide it.
+     *
+     * @param \stdClass $issue A row of tool_certificate_issues of this template
+     * @return \context
+     */
+    public function get_issue_context(\stdClass $issue): \context {
+        if (!empty($issue->courseid)) {
+            $context = \context_course::instance((int) $issue->courseid, IGNORE_MISSING);
+            if ($context) {
+                return $context;
+            }
+        }
+        return $this->get_context();
+    }
+
+    /**
+     * If the current user may regenerate the file of an issue and notify its recipient.
+     *
+     * The issue's own template and context decide, never a template the request names beside it.
+     *
+     * @param \stdClass $issue A row of tool_certificate_issues
+     * @return bool
+     */
+    public static function can_regenerate_issue(\stdClass $issue): bool {
+        $template = self::instance((int) $issue->templateid);
+        return $template->can_issue((int) $issue->userid, $template->get_issue_context($issue));
+    }
+
+    /**
      * If a user can issue certificate from this template to particular user
      *
      * @param int $issuetouserid When issuing to a specific user, validate user's tenant.

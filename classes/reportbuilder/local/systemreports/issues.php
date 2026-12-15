@@ -41,8 +41,10 @@ use core_user\fields;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class issues extends system_report {
-    /** @var template */
+    /** @var template|null The report's template once resolved, see {@see self::resolve_template()} */
     protected $template;
+    /** @var bool Whether {@see self::$template} has been resolved */
+    protected $templateresolved = false;
     /** @var int */
     protected $userid;
 
@@ -50,12 +52,54 @@ class issues extends system_report {
      * Current certificate
      *
      * @return template
+     * @throws \moodle_exception When the report names no template that exists
      */
     protected function get_template(): template {
-        if (!$this->template) {
-            $this->template = template::instance($this->get_parameter('templateid', 0, PARAM_INT));
+        $template = $this->resolve_template();
+        if ($template === null) {
+            throw new \moodle_exception('invalidrecord', 'error', '', 'tool_certificate_templates');
+        }
+        return $template;
+    }
+
+    /**
+     * The template the report's parameter names, or null when the id names no template.
+     *
+     * An id of 0 gives the empty template, which only an activity without a template asks for
+     * ({@see self::can_view()} refuses it everywhere else). A missing id is answered as null rather than
+     * thrown, so that the report reads the same for a template that does not exist and one the viewer may
+     * not see: {@see self::initialise()} runs before core asks {@see self::can_view()}.
+     *
+     * @return template|null
+     */
+    protected function resolve_template(): ?template {
+        global $DB;
+        if (!$this->templateresolved) {
+            $this->templateresolved = true;
+            $templateid = (int) $this->get_parameter('templateid', 0, PARAM_INT);
+            if ($templateid === 0) {
+                $this->template = template::instance();
+            } else if ($templateid > 0 && $DB->record_exists('tool_certificate_templates', ['id' => $templateid])) {
+                $this->template = template::instance($templateid);
+            }
         }
         return $this->template;
+    }
+
+    /**
+     * The template of the activity whose context the report is shown in.
+     *
+     * @return int|null The activity's template id (0 for an activity without one), or null when the report's context is
+     *     not a course certificate activity
+     */
+    protected function get_activity_template_id(): ?int {
+        global $DB;
+        $cm = get_coursemodule_from_id('', $this->get_context()->instanceid);
+        if (!$cm || $cm->modname !== 'coursecertificate') {
+            return null;
+        }
+        $templateid = $DB->get_field('coursecertificate', 'template', ['id' => $cm->instance]);
+        return $templateid === false ? null : (int) $templateid;
     }
 
     /**
@@ -69,8 +113,13 @@ class issues extends system_report {
         $this->set_main_table('tool_certificate_issues', $entitymainalias);
         $this->add_entity($entitymain);
 
-        // Restrict to given template.
-        if ($templateid = $this->get_parameter('templateid', 0, PARAM_INT)) {
+        // Core asks can_view() only after this method, so nothing below reads the viewer's rows unless it is true.
+        $canview = $this->can_view();
+        $ismodule = $this->get_context()->contextlevel === CONTEXT_MODULE;
+
+        // Restrict to the given template. Only an activity without a template lists its course's issues of every template.
+        $templateid = (int) $this->get_parameter('templateid', 0, PARAM_INT);
+        if ($templateid !== 0 || !$ismodule) {
             $this->add_base_condition_simple("{$entitymainalias}.templateid", $templateid);
         }
 
@@ -90,10 +139,11 @@ class issues extends system_report {
         $this->add_base_condition_sql(certificate::get_users_subquery($useralias));
 
         // If this report is used in mod_coursecertificate, add course and group conditions.
-        if ($this->get_context()->contextlevel === CONTEXT_MODULE) {
+        if ($ismodule) {
             $courseid = $this->get_context()->get_course_context()->instanceid;
             $this->add_base_condition_simple("{$entitymainalias}.courseid", $courseid);
-
+        }
+        if ($ismodule && $canview) {
             $cm = get_coursemodule_from_id('coursecertificate', $this->get_context()->instanceid);
             $groupmode = groups_get_activity_groupmode($cm);
             $groupid = $this->get_parameter('groupid', 0, PARAM_INT);
@@ -109,7 +159,7 @@ class issues extends system_report {
         $this->add_filters();
         $this->add_actions();
 
-        if ($this->get_template()->can_issue_to_anybody($this->get_context())) {
+        if ($canview && $this->get_template()->can_issue_to_anybody($this->get_context())) {
             $this->set_checkbox_toggleall(static function (stdClass $row): array {
                 return [$row->userid, get_string('select')];
             });
@@ -121,21 +171,36 @@ class issues extends system_report {
     /**
      * Validates access to view this report.
      *
+     * The report lists every issue of a template, so it is shown only in the template's own context, or in a course
+     * certificate activity for the activity's own template (where {@see self::initialise()} keeps the activity's course).
+     * The context and the parameters come from the client ({@see \core_reportbuilder\external\systemreports\retrieve}),
+     * so neither is believed until it is compared with the stored template and activity.
+     *
      * @return bool
      */
     protected function can_view(): bool {
+        $template = $this->resolve_template();
+        if ($template === null) {
+            return false;
+        }
         $context = $this->get_context();
         if ($context->contextlevel === CONTEXT_MODULE) {
+            if ($this->get_activity_template_id() !== (int) $template->get_id()) {
+                return false;
+            }
             // This permission is validated when issues report is used in the mod_coursecertificate.
             $groupid = $this->get_parameter('groupid', 0, PARAM_INT);
             $modulepermission = component_class_callback(
                 'mod_coursecertificate\permission',
                 'can_view_issues',
                 [$context, $groupid]
-            ) ?? true;
-            return $modulepermission && $this->get_template()->can_view_issues($context->get_course_context());
+            ) ?? false;
+            return $modulepermission && $template->can_view_issues($context->get_course_context());
         }
-        return $this->get_template()->can_view_issues($context);
+        if (!$template->get_id() || (int) $template->get_context()->id !== (int) $context->id) {
+            return false;
+        }
+        return $template->can_view_issues($context);
     }
 
     /**
