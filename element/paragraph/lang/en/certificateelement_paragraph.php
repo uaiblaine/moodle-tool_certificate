@@ -81,14 +81,20 @@ $string['overflowvisible'] = 'Let it overflow';
 $string['pluginname'] = 'Paragraph';
 $string['privacy:metadata'] = 'The paragraph element does not store any personal data.';
 $string['text'] = 'Text';
-$string['text_help'] = 'The text of the paragraph, in HTML, with variables for the values the certificate prints.
+$string['text_help'] = 'The text of the paragraph, in HTML, with variables for the values the certificate prints. Only the tags and styles below are printed: any other tag is removed and its text kept.
 
-* **Formatting**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt;, &lt;span&gt;, &lt;p&gt;, &lt;div&gt;, and &lt;br&gt; for a line break (a line break typed in the text is not one).
-* **Titles, lists and tables**: they keep their lines (a title, a list item, a table row) but not their look: no title size, bullets or borders. For a title, set the size and weight in a style.
-* **Styles**: the style attribute may set color, font-weight, font-style, text-decoration, text-align, text-transform, line-height (0.5 or more) and a relative font-size from 25% to 500% (120% or 1.2em); anything else, images and links included, is removed.
+* **Formatting**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt; and &lt;span&gt;.
+* **Lines**: &lt;p&gt; and &lt;div&gt; for a block, &lt;br&gt; for a line break (a line break typed in the text is not one); &lt;hr&gt; becomes a line break.
+* **Lists**: &lt;ul&gt; (bullets) and &lt;ol&gt; (numbers), each item in &lt;li&gt;. In a box too narrow for the indents, the items become lines that keep their bullet or number.
+* **Tables**: &lt;table&gt;, &lt;tr&gt;, &lt;th&gt; and &lt;td&gt;. A table may have border="1" and cellpadding (or a cell padding in px, up to 40); a cell may have colspan (up to 20 columns) and a width in percent, also read from &lt;col&gt;. Not kept: a row span (the cells below are left empty), headers and footers repeated on each page, and a table inside a cell or a list (its cells become lines).
+* **Titles and other blocks**: &lt;h1&gt; to &lt;h6&gt;, &lt;blockquote&gt;, &lt;pre&gt;, &lt;address&gt;, &lt;section&gt;, &lt;figure&gt; and similar keep their own line but not their look: no title size, margin or indent. For a title, set the size and weight in a style. In &lt;dl&gt;, each &lt;dt&gt; and &lt;dd&gt; is a line.
+* **Styles**: the style attribute may set color (a name, #rgb, #rrggbb or rgb()), font-weight, font-style, text-decoration, text-align, text-transform, line-height (0.5 or more) and a relative font-size from 25% to 500% (120% or 1.2em; inside another sized tag only the outer one counts). Any other property (background, font-family, a size in pt or px) is removed.
+* **Removed with their content**: images, scripts, styles, forms, media, SVG and embedded objects. A link keeps its text, without the link.
 * **Variables**: {{group:name}}, such as {{user:fullname}}, chosen in "Insert a variable". Each prints the value of the person the certificate is for, whoever or whatever issues it.
 
-**Example**: The school certifies that&lt;br&gt;&lt;b&gt;{{user:fullname}}&lt;/b&gt;&lt;br&gt;completed the course {{field:coursefullname}} on {{field:coursecompletiondate}}.';
+**Example**: &lt;p style="font-size: 150%; font-weight: bold"&gt;Certificate of completion&lt;/p&gt;The school certifies that&lt;br&gt;&lt;b&gt;{{user:fullname}}&lt;/b&gt;&lt;br&gt;completed the course {{field:coursefullname}} on {{field:coursecompletiondate}}.
+
+The text is fitted into the box: when it does not fit, "If the text does not fit" decides whether the font shrinks or the text prints past the box.';
 $string['textalign'] = 'Line alignment';
 $string['textalign_help'] = 'How the lines sit across the width of the box. "Text alignment" decides instead which point of the box "Position X" names.
 

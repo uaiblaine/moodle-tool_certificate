@@ -81,14 +81,20 @@ $string['overflowvisible'] = 'Transbordar';
 $string['pluginname'] = 'Parágrafo';
 $string['privacy:metadata'] = 'O elemento Parágrafo não armazena nenhum dado pessoal.';
 $string['text'] = 'Texto';
-$string['text_help'] = 'O texto do parágrafo, em HTML, com variáveis para os valores que o certificado imprime.
+$string['text_help'] = 'O texto do parágrafo, em HTML, com variáveis para os valores que o certificado imprime. Só as tags e os estilos abaixo são impressos: qualquer outra tag é removida e o texto dela é mantido.
 
-* **Formatação**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt;, &lt;span&gt;, &lt;p&gt;, &lt;div&gt;, e &lt;br&gt; para quebrar a linha (uma quebra de linha digitada no texto não quebra).
-* **Títulos, listas e tabelas**: as linhas são mantidas (um título, um item de lista, uma linha de tabela), mas não a aparência: sem tamanho de título, marcadores ou bordas. Para um título, defina o tamanho e o peso em um estilo.
-* **Estilos**: o atributo style pode definir color, font-weight, font-style, text-decoration, text-align, text-transform, line-height (0.5 ou mais) e um font-size relativo de 25% a 500% (120% ou 1.2em); qualquer outra coisa, inclusive imagens e links, é removida.
+* **Formatação**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt; e &lt;span&gt;.
+* **Linhas**: &lt;p&gt; e &lt;div&gt; para um bloco, &lt;br&gt; para quebrar a linha (uma quebra de linha digitada no texto não quebra); &lt;hr&gt; vira uma quebra de linha.
+* **Listas**: &lt;ul&gt; (marcadores) e &lt;ol&gt; (números), cada item em &lt;li&gt;. Numa caixa estreita demais para os recuos, os itens viram linhas que mantêm o marcador ou o número.
+* **Tabelas**: &lt;table&gt;, &lt;tr&gt;, &lt;th&gt; e &lt;td&gt;. Uma tabela pode ter border="1" e cellpadding (ou um padding de célula em px, até 40); uma célula pode ter colspan (até 20 colunas) e uma largura em porcentagem, lida também de &lt;col&gt;. Não são mantidos: a mescla de linhas (rowspan; as células abaixo ficam vazias), cabeçalhos e rodapés repetidos em cada página, e uma tabela dentro de uma célula ou de uma lista (as células viram linhas).
+* **Títulos e outros blocos**: &lt;h1&gt; a &lt;h6&gt;, &lt;blockquote&gt;, &lt;pre&gt;, &lt;address&gt;, &lt;section&gt;, &lt;figure&gt; e semelhantes ficam numa linha própria, mas sem a aparência: sem tamanho de título, margem ou recuo. Para um título, defina o tamanho e o peso em um estilo. Em &lt;dl&gt;, cada &lt;dt&gt; e &lt;dd&gt; é uma linha.
+* **Estilos**: o atributo style pode definir color (um nome, #rgb, #rrggbb ou rgb()), font-weight, font-style, text-decoration, text-align, text-transform, line-height (0.5 ou mais) e um font-size relativo de 25% a 500% (120% ou 1.2em; dentro de outra tag com tamanho, só o de fora vale). Qualquer outra propriedade (background, font-family, um tamanho em pt ou px) é removida.
+* **Removidos com o conteúdo**: imagens, scripts, estilos, formulários, mídia, SVG e objetos incorporados. Um link mantém o texto, sem o link.
 * **Variáveis**: {{grupo:nome}}, como {{user:fullname}}, escolhidas em "Inserir uma variável". Cada uma imprime o valor da pessoa a quem o certificado se destina, seja quem ou o que for que o emita.
 
-**Exemplo**: A escola certifica que&lt;br&gt;&lt;b&gt;{{user:fullname}}&lt;/b&gt;&lt;br&gt;concluiu o curso {{field:coursefullname}} em {{field:coursecompletiondate}}.';
+**Exemplo**: &lt;p style="font-size: 150%; font-weight: bold"&gt;Certificado de conclusão&lt;/p&gt;A escola certifica que&lt;br&gt;&lt;b&gt;{{user:fullname}}&lt;/b&gt;&lt;br&gt;concluiu o curso {{field:coursefullname}} em {{field:coursecompletiondate}}.
+
+O texto é ajustado à caixa: quando não cabe, "Se o texto não couber" decide se a fonte diminui ou se o texto é impresso além da caixa.';
 $string['textalign'] = 'Alinhamento das linhas';
 $string['textalign_help'] = 'Como as linhas ficam na largura da caixa. Já o "Alinhamento do texto" decide qual ponto da caixa a "Posição X" indica.
 
