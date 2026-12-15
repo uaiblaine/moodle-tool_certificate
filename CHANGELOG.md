@@ -162,6 +162,9 @@
 - Legal name element (`certificateelement_legalname`): prints the first and last name in the language's order,
   whatever the site's full name format (for sites whose `fullnamedisplay` shows another name, such as `alternatename`)
 ### Changed
+- The paragraph element's help for its text lists every tag, attribute and style the certificate prints, and what
+  becomes of the rest: lists keep their bullets and numbers, tables their border, padding, column spans and widths,
+  titles and other blocks only their line, and links only their text
 - Web service classes and `lib.php` use `core_external` instead of the deprecated `lib/externallib.php`
   (port of upstream WPOS-207, moodle-tool_certificate#74)
 - Tests: PHPUnit attributes instead of doc-comment metadata

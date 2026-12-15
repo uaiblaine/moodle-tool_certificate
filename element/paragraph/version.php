@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'certificateelement_paragraph';
 $plugin->release      = '5.0.13+uai.2';
-$plugin->version      = 2026121403;
+$plugin->version      = 2026121404;
 $plugin->requires     = 2025041400.00;
 $plugin->maturity     = MATURITY_STABLE;
 $plugin->supported    = [500, 503];
