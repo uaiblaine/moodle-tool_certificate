@@ -117,13 +117,14 @@ class element extends \tool_certificate\element {
 
         parent::save_form_data($data);
 
-        // Handle file uploads.
+        // Handle file uploads, with the file manager's own limits: the draft area is the client's.
         file_save_draft_area_files(
             $data->image,
             $this->get_template()->get_context()->id,
             'tool_certificate',
             'element',
-            $this->get_id()
+            $this->get_id(),
+            $this->filemanageroptions
         );
     }
 

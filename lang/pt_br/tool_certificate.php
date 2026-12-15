@@ -89,6 +89,7 @@ $string['editpage'] = 'Editar página {$a}';
 $string['edittemplatename'] = 'Editar o nome do modelo';
 $string['elementname'] = 'Nome do elemento';
 $string['elementname_help'] = 'Esse será o nome usado para identificar esse elemento quando editando umc ertificado. Note que esse nome não será mostrado no PDF.';
+$string['elementtypenotavailable'] = 'Este tipo de elemento está desativado, ou você não pode adicioná-lo.';
 $string['elementwidth'] = 'Largura';
 $string['elementwidth_help'] = 'Especifique a largura do elemento. Zero (0) significa que não terá um limite para largura.';
 $string['entitycertificate'] = 'Certificado';

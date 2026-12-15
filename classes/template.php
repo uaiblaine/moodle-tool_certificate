@@ -805,6 +805,14 @@ class template {
     public function create_issue_file(\stdClass $issue, bool $regenerate = false, bool $sendnotification = false): \stored_file {
         global $DB;
         $isaregeneration = false;
+        if ($regenerate) {
+            // A regeneration task holds rows it read minutes ago: what was written since (an erasure by a privacy
+            // request, a value an element froze) is read again, so neither the PDF nor the row brings the old data back.
+            $current = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id]);
+            if ($current !== false) {
+                $issue->data = $current;
+            }
+        }
         // Generate issue pdf contents.
         $filecontents = $this->generate_pdf(false, $issue, true);
         // Create a file instance.
@@ -840,7 +848,8 @@ class template {
             $issuedata = @json_decode($issue->data, true);
             $issuedata['userfullname'] = fullname($user);
             $issue->data = json_encode($issuedata);
-            $DB->update_record('tool_certificate_issues', $issue);
+            // Only the column this changes: the rest of the row is the caller's copy, possibly an old one.
+            $DB->set_field('tool_certificate_issues', 'data', $issue->data, ['id' => $issue->id]);
 
             // Trigger event.
             \tool_certificate\event\certificate_regenerated::create_from_issue($issue)->trigger();

@@ -16,6 +16,7 @@
 
 namespace tool_certificate\local;
 
+use tool_certificate\element_helper;
 use tool_certificate\hook\collect_variables;
 
 /**
@@ -49,7 +50,22 @@ final class variables {
      */
     public static function get_all(): array {
         $hook = new collect_variables();
-        \core\di::get(\core\hook\manager::class)->dispatch($hook);
+        $manager = \core\di::get(\core\hook\manager::class);
+        // Core calls a subplugin's callback whether or not the administrator disabled it, so the disabled element types
+        // are left out here: their variables are neither offered nor printed, as their elements are not.
+        $components = [];
+        foreach ($manager->get_callbacks_for_hook(collect_variables::class) as $definition) {
+            $components[$definition['callback']] = $definition['component'];
+        }
+        $enabled = element_helper::get_enabled_plugins();
+        foreach ($manager->getListenersForEvent($hook) as $callback) {
+            $component = $components[$callback] ?? '';
+            [$type, $name] = array_pad(explode('_', $component, 2), 2, '');
+            if ($type === 'certificateelement' && !array_key_exists($name, $enabled)) {
+                continue;
+            }
+            call_user_func($callback, $hook);
+        }
         return $hook->get_variables();
     }
 

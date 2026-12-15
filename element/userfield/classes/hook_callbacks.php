@@ -31,7 +31,9 @@ final class hook_callbacks {
     /**
      * Declares a variable per field the element prints: `user:<column>` and `user:profile_<shortname>`.
      *
-     * Each reads the user when the certificate is generated, as the element does.
+     * Each reads the user when the certificate is generated, as the element does, and is offered to the authors who
+     * may choose the field in the element ({@see element::author_can_choose_somewhere()}): every field is declared,
+     * so a text an administrator wrote prints whoever generates the certificate.
      *
      * @param collect_variables $hook the hook
      */
@@ -44,7 +46,9 @@ final class hook_callbacks {
                 'user:' . $column,
                 $label,
                 $group,
-                fn(\stdClass $user): string => element::get_field_value($user, $column)
+                fn(\stdClass $user): string => element::get_field_value($user, $column),
+                [],
+                element::author_can_choose_somewhere($column)
             ));
         }
 
@@ -59,7 +63,9 @@ final class hook_callbacks {
                 $key,
                 format_string($field->name, true, ['context' => \context_system::instance(), 'escape' => false]),
                 $group,
-                fn(\stdClass $user): string => variables::plain_from_html(element::get_field_value($user, $id))
+                fn(\stdClass $user): string => variables::plain_from_html(element::get_field_value($user, $id)),
+                [],
+                element::author_can_choose_somewhere($id)
             ));
         }
     }

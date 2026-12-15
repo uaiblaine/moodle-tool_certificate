@@ -26,6 +26,13 @@ use core_user\fields;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class element extends \tool_certificate\element {
+    /** @var string[] columns core shows only to whoever holds moodle/site:viewuseridentity */
+    private const IDENTITY_COLUMNS = ['email', 'idnumber', 'username', 'institution', 'department', 'phone1', 'phone2',
+        'address'];
+
+    /** @var string[] columns every reader of a user's name sees */
+    private const NAME_COLUMNS = ['fullname', 'firstname', 'lastname'];
+
     /**
      * Returns the columns of the user table this element may print, with their names.
      *
@@ -66,8 +73,14 @@ class element extends \tool_certificate\element {
             $customfields[$customfield->id] = $key;
         }
 
-        // Combine the two.
-        $fields = $userfields + $customfields;
+        // Combine the two, keeping what the author may see and the field the element already prints.
+        $context = $this->get_template()->get_context();
+        $stored = (string) $this->get_data();
+        $fields = array_filter(
+            $userfields + $customfields,
+            fn($field): bool => (string) $field === $stored || self::author_can_choose((string) $field, $context),
+            ARRAY_FILTER_USE_KEY
+        );
 
         // Create the select box where the user field is selected.
         $mform->addElement('select', 'userfield', get_string('userfield', 'certificateelement_userfield'), $fields);
@@ -86,6 +99,110 @@ class element extends \tool_certificate\element {
     public function save_form_data(\stdClass $data) {
         $data->data = $data->userfield;
         parent::save_form_data($data);
+    }
+
+    /**
+     * Validates the chosen field: one the author may see, or the one the element already prints.
+     *
+     * @param array $data the submitted data
+     * @param array $files the submitted files
+     * @return array field name => error message
+     */
+    public function validate_form_elements($data, $files) {
+        $errors = parent::validate_form_elements($data, $files);
+        // A value outside the menu reaches here as no value at all: the select drops what it does not offer.
+        $field = (string) ($data['userfield'] ?? '');
+        $stored = (string) $this->get_data();
+        $allowed = $field !== '' && ($field === $stored || self::author_can_choose($field, $this->get_template()->get_context()));
+        if (!$allowed) {
+            $errors['userfield'] = get_string('userfieldnotallowed', 'certificateelement_userfield');
+        }
+        return $errors;
+    }
+
+    /**
+     * Whether a template author may choose a field to print, in the template's context.
+     *
+     * A certificate is read by its holder, by whoever issues or manages the template and by anybody verifying its
+     * code, so an author chooses only a field core would show them about another user: the name; an identity field
+     * the site shows (`showuseridentity`) with moodle/site:viewuseridentity, as
+     * {@see \core_user\fields::get_identity_fields()} lists them, or any with moodle/user:viewalldetails; a field the
+     * site hides (`hiddenuserfields`) with the capability
+     * to see hidden fields; and a custom profile field by its visibility, as {@see \profile_field_base::is_visible()}
+     * judges it for somebody else's profile (teachers' and private fields need moodle/user:viewalldetails). What is
+     * already printed stays: the rule is for the field newly chosen.
+     *
+     * @param string $field `fullname`, a column of the user table, or the id of a custom profile field
+     * @param \context $context the template's context
+     * @return bool
+     */
+    public static function author_can_choose(string $field, \context $context): bool {
+        global $CFG, $DB;
+
+        if (in_array($field, self::NAME_COLUMNS, true)) {
+            return true;
+        }
+        if (is_number($field)) {
+            require_once($CFG->dirroot . '/user/profile/lib.php');
+            $visible = $DB->get_field('user_info_field', 'visible', ['id' => (int) $field]);
+            if ($visible === false) {
+                return false;
+            }
+            return match ((int) $visible) {
+                (int) PROFILE_VISIBLE_ALL => true,
+                (int) PROFILE_VISIBLE_TEACHERS,
+                (int) PROFILE_VISIBLE_PRIVATE => has_capability('moodle/user:viewalldetails', $context),
+                default => has_capability('moodle/user:viewalldetails', \context_system::instance()),
+            };
+        }
+        if (!array_key_exists($field, self::get_user_columns())) {
+            return false;
+        }
+        if (in_array($field, self::IDENTITY_COLUMNS, true) && !has_capability('moodle/user:viewalldetails', $context)) {
+            $shown = array_map('trim', explode(',', (string) ($CFG->showuseridentity ?? '')));
+            if (!in_array($field, $shown, true) || !has_capability('moodle/site:viewuseridentity', $context)) {
+                return false;
+            }
+        }
+        $hidden = array_map('trim', explode(',', (string) ($CFG->hiddenuserfields ?? '')));
+        if (in_array($field, $hidden, true)) {
+            $capability = $context->get_course_context(false)
+                ? 'moodle/course:viewhiddenuserfields'
+                : 'moodle/user:viewhiddendetails';
+            return has_capability($capability, $context);
+        }
+        return true;
+    }
+
+    /**
+     * Whether the current user may choose a field in any context where they manage templates.
+     *
+     * The certificate variables are offered by text, not by template: a field is listed when the author could pick it
+     * in the element of some template of theirs.
+     *
+     * @param string $field `fullname`, a column of the user table, or the id of a custom profile field
+     * @return bool
+     */
+    public static function author_can_choose_somewhere(string $field): bool {
+        global $USER;
+        // The categories are listed once per user and request: every variable of every paragraph asks.
+        $cache = \cache::make_from_params(\cache_store::MODE_REQUEST, 'certificateelement_userfield', 'authorcategories');
+        $userid = (int) ($USER->id ?? 0);
+        $categoryids = $cache->get($userid);
+        if ($categoryids === false) {
+            $categoryids = array_keys(\core_course_category::make_categories_list('tool/certificate:manage'));
+            $cache->set($userid, $categoryids);
+        }
+        $contexts = [\context_system::instance()];
+        foreach ($categoryids as $categoryid) {
+            $contexts[] = \context_coursecat::instance($categoryid);
+        }
+        foreach ($contexts as $context) {
+            if (self::author_can_choose($field, $context)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

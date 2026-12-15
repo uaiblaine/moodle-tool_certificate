@@ -12,6 +12,18 @@
 - Regenerating issue files decides each issue by its own template and course, never by a template id posted beside
   it; the queued regeneration runs as the user who asked for it and checks each issue again. Duplicating a template
   from the category picker asks the same right in the target as the duplicate web service
+- The PDF no longer fetches what a template's text or SVG image names: an `<img>` or a stylesheet `<link>` in the
+  text of an element is left out, and an SVG keeps only the PNG, JPEG or GIF images written into it, so a template
+  author cannot make the server read an internal address or a local file. An SVG that is not well-formed XML is not
+  drawn. The image element keeps its file manager's limits when it saves the upload
+- An element type the administrator disabled can no longer be added through the element form, and its certificate
+  variables are neither offered nor printed
+- The user field element and its `{{user:...}}` variables offer an author only the fields core would show them about
+  another user: the identity fields the site shows ("Show user identity") with "View user identity", any of them with
+  "View user full information", fields the site hides with the right to see them, and a custom profile field by its
+  visibility. A field an element already prints stays
+- A regeneration reads the issue's data again before it builds the PDF and writes back only that column: a task that
+  loaded the issue before a privacy erasure no longer brings the erased values back
 ### Fixed
 - A list in a box too narrow for its indents no longer makes the PDF add pages until the server runs out of memory:
   every element that prints a text (a text-area field of the dynamic fields element, a user's profile field, the

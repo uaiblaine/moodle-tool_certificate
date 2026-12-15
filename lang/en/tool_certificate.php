@@ -88,6 +88,7 @@ $string['editpage'] = 'Edit page {$a}';
 $string['edittemplatename'] = 'Edit template name';
 $string['elementname'] = 'Element name';
 $string['elementname_help'] = 'This will be the name used to identify this element when editing a certificate. Note that this will not displayed on the PDF.';
+$string['elementtypenotavailable'] = 'This element type is disabled, or you may not add it.';
 $string['elementwidth'] = 'Width';
 $string['elementwidth_help'] = 'Specify the width of the element. Zero (0) means that there is no width constraint.';
 $string['entitycertificate'] = 'Certificate';
