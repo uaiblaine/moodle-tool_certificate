@@ -68,8 +68,10 @@ Paragraph element and certificate variables
 The **Paragraph** element (`certificateelement_paragraph`) prints a formatted text in a box of a given width and
 height. Its text is HTML limited to `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<sup>`, `<sub>`, `<small>`, `<span>`,
 `<p>`, `<div>` and `<br>`, with inline styles for colour, weight, italics, underline, alignment, capitalisation,
-line height and a relative font size; images, links and every other tag or style are removed. A text that does not
-fit the box either shrinks its font down to a chosen size or overflows, by the element's setting.
+line height and a relative font size; images, links and every other tag or style are removed, the text of a removed
+tag kept. Headings, lists, tables and other block tags become a `<div>` each, and every list item or table row starts a
+line, so pasted text does not run together (the cells of a row are separated by a space). A text that does not fit the box either shrinks its font down to a
+chosen size or overflows, by the element's setting.
 
 The text takes variables for the values the other elements print, for example:
 

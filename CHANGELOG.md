@@ -2,7 +2,8 @@
 
 ## Unreleased
 ### Added
-- Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist) in a box with a
+- Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist; headings, list
+  items and table rows of pasted text each start a line) in a box with a
   width and a height, with variables such as `{{user:fullname}}` or `{{issue:date|strftimedatefullshort}}` for the
   values the other elements print. Each value is the issued user's, whoever or whatever generates the PDF (a filter
   such as FilterCodes reads the person generating it, the administrator on cron). A text that does not fit shrinks its
