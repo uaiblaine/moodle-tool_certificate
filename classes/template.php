@@ -617,6 +617,26 @@ class template {
     }
 
     /**
+     * The template a request names to list its issues, refused unless the user may view them
+     * ({@see self::can_view_issues()}).
+     *
+     * A missing template gets the refusal of one the user may not view, so the answer tells nobody which ids exist.
+     *
+     * @param int $templateid the template id
+     * @return template
+     * @throws \moodle_exception issueormangenotallowed when there is no such template or the user may not view its issues
+     */
+    public static function require_issues_viewable(int $templateid): template {
+        global $DB;
+        $record = $DB->get_record('tool_certificate_templates', ['id' => $templateid]);
+        $template = $record ? self::instance(0, $record) : null;
+        if (!$template || !$template->can_view_issues()) {
+            throw new \moodle_exception('issueormangenotallowed', 'tool_certificate');
+        }
+        return $template;
+    }
+
+    /**
      * The template a page belongs to, refused unless the user manages it, as {@see self::require_manageable()}.
      *
      * @param int $pageid the page id

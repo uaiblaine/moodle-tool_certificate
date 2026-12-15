@@ -57,7 +57,9 @@ if ($action && $pageid) {
     redirect($pageurl);
 }
 
-$heading = $title = $template->get_formatted_name();
+$title = $template->get_formatted_name();
+// The heading is printed as HTML (cleaned by core): the escaped name, once.
+$heading = $template->get_formatted_name(true);
 if ($template->get_shared()) {
     $heading .= html_writer::tag(
         'div',

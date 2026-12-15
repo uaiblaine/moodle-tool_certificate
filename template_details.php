@@ -38,7 +38,9 @@ if ($coursecontext = $template->get_context()->get_course_context(false)) {
     admin_externalpage_setup('tool_certificate/managetemplates', '', null, $pageurl, ['nosearch' => true]);
 }
 
-$heading = $title = $template->get_formatted_name();
+$title = $template->get_formatted_name();
+// The heading is printed as HTML (cleaned by core): the escaped name, once.
+$heading = $template->get_formatted_name(true);
 if ($template->get_shared()) {
     $heading .= html_writer::tag(
         'div',

@@ -35,18 +35,18 @@ $perpage = optional_param('perpage', \tool_certificate\certificate::ISSUES_PER_P
 
 $pageurl = $url = new moodle_url('/admin/tool/certificate/certificates.php', ['templateid' => $templateid]);
 $PAGE->set_url($pageurl);
-$template = \tool_certificate\template::instance($templateid);
+// A missing template is refused as one whose issues the user may not view, before anything tells them apart.
+require_login();
+$template = \tool_certificate\template::require_issues_viewable($templateid);
 if ($coursecontext = $template->get_context()->get_course_context(false)) {
     require_login($coursecontext->instanceid);
 } else {
     admin_externalpage_setup('tool_certificate/managetemplates', '', null, $pageurl, ['nosearch' => true]);
 }
 
-if (!$template->can_view_issues()) {
-    throw new moodle_exception('issueormangenotallowed', 'tool_certificate');
-}
-
-$heading = $title = $template->get_formatted_name();
+$title = $template->get_formatted_name();
+// The heading is printed as HTML (cleaned by core): the escaped name, once.
+$heading = $template->get_formatted_name(true);
 if ($template->get_shared()) {
     $heading .= html_writer::tag(
         'div',

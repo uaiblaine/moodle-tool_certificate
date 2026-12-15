@@ -197,6 +197,39 @@ final class manage_scope_test extends \advanced_testcase {
     }
 
     /**
+     * The issues page answers an id that names nothing as it answers one whose issues the user may not view.
+     */
+    public function test_the_issues_page_answers_a_missing_id_as_a_refused_one(): void {
+        global $DB;
+        [$course, , , , $template] = $this->lapsed_teacher_fixture();
+        $missing = (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_certificate_templates}') + 100;
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $this->assertFalse($template->can_view_issues());
+        $answers = [];
+        foreach ([$template->get_id(), $missing] as $id) {
+            try {
+                $this->page('certificates.php', ['templateid' => $id]);
+                $this->fail('The issues page answered');
+            } catch (\moodle_exception $e) {
+                $answers[] = $e;
+            }
+        }
+        $this->assertSame('issueormangenotallowed', $answers[0]->errorcode);
+        $this->assertSame(get_class($answers[0]), get_class($answers[1]));
+        $this->assertSame($answers[0]->errorcode, $answers[1]->errorcode);
+        $this->assertSame($answers[0]->getMessage(), $answers[1]->getMessage());
+        $this->assertSame((string) $answers[0]->link, (string) $answers[1]->link);
+
+        // Control: who may view the issues sees the page.
+        $this->setAdminUser();
+        $this->assertStringContainsString(
+            get_string('issuedcertificates', 'tool_certificate'),
+            $this->page('certificates.php', ['templateid' => $template->get_id()])
+        );
+    }
+
+    /**
      * The dynamic forms of the template editor answer an id that names nothing as they answer one the user may not
      * manage: same exception class, code, message and link, so the forms tell nobody which ids exist.
      */

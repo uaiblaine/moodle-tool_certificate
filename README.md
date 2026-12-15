@@ -132,5 +132,7 @@ Security notes
   `/admin/tool/certificate/index.php` and `/admin/tool/certificate/view.php`. The setting "Verifiers download the
   certificate" (`tool_certificate/verifierdownload`, on by default) decides whether a verifier also opens the PDF;
   off, verifying shows the result only, and the PDF stays with its holder and the staff who may view the certificate.
+  Turn it off on a site that grants `tool/certificate:verify` to guests or runs several tenants, and rate-limit those
+  two pages per IP at the reverse proxy or the WAF: codes keep their historical format, which is no secret on its own.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
   before any is read.

@@ -105,9 +105,7 @@ class certificate {
     public static function get_issues_for_template($templateid, $limitfrom, $limitnum, $sort = '') {
         global $DB;
 
-        if (empty($sort)) {
-            $sort = 'ci.timecreated DESC';
-        }
+        $sort = self::validate_sort((string) $sort);
 
         $conditions = ['templateid' => $templateid];
 
@@ -127,6 +125,36 @@ class certificate {
               ORDER BY {$sort}";
 
         return $DB->get_records_sql($sql, $conditions, $limitfrom, $limitnum);
+    }
+
+    /**
+     * The sort of an issue list, checked: a comma list of `<column> [ASC|DESC] [NULLS FIRST|LAST]`, which is all the
+     * callers pass (a flexible table's sort carries the null order on PostgreSQL).
+     *
+     * The lists put the sort in the query: every term must be one of the columns they select, optionally qualified
+     * by the table alias they use, so nothing else reaches the SQL.
+     *
+     * @param string $sort the sort as the caller gives it, empty for the newest first
+     * @return string the sort to put after ORDER BY
+     * @throws \coding_exception when a term is not a listed column with an optional direction
+     */
+    private static function validate_sort(string $sort): string {
+        $sort = trim($sort);
+        if ($sort === '') {
+            return 'ci.timecreated DESC';
+        }
+        $columns = ['id', 'issueid', 'code', 'emailed', 'timecreated', 'userid', 'templateid', 'courseid', 'expires',
+            'archived', 'name', 'status', 'coursename', 'contextid'];
+        $terms = [];
+        foreach (explode(',', $sort) as $term) {
+            $pattern = '/^\s*(?:(?:ci|t|u)\.)?(?:' . implode('|', $columns) . ')'
+                . '(?:\s+(?:ASC|DESC))?(?:\s+NULLS\s+(?:FIRST|LAST))?\s*$/i';
+            if (!preg_match($pattern, $term)) {
+                throw new \coding_exception('Invalid sort for the issue list');
+            }
+            $terms[] = trim($term);
+        }
+        return implode(', ', $terms);
     }
 
     /**
@@ -229,9 +257,7 @@ class certificate {
     ): array {
         global $DB;
 
-        if (empty($sort)) {
-            $sort = 'ci.timecreated DESC';
-        }
+        $sort = self::validate_sort((string) $sort);
 
         $params = [
             'templateid' => $templateid,
@@ -317,9 +343,7 @@ class certificate {
     public static function get_issues_for_user($userid, $limitfrom, $limitnum, $sort = '') {
         global $DB;
 
-        if (empty($sort)) {
-            $sort = 'ci.timecreated DESC';
-        }
+        $sort = self::validate_sort((string) $sort);
 
         $sql = "SELECT ci.id, ci.expires, ci.code, ci.timecreated, ci.userid,
                        t.id as templateid, t.contextid, t.name, c.fullname as coursename
