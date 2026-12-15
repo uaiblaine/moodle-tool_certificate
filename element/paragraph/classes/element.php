@@ -327,7 +327,8 @@ class element extends \tool_certificate\element {
      *
      * In this order: the allowed filters run on the author's text (as for the text element), the result
      * is reduced to the allowed tags and styles, and only then the values are put in, escaped, so no value
-     * passes through a filter or the sanitiser and none can add markup.
+     * can add markup. The exception is a value written as formatted text (a text-area field): its own HTML is
+     * reduced to the same allowlist, without font sizes, and put in as it is.
      *
      * Only a variable the text also writes with the filters off gets a value: a filter may remove markup and
      * so join braces that the form saw apart, which would print a variable its author may not choose.
@@ -343,7 +344,10 @@ class element extends \tool_certificate\element {
         $html = html_sanitiser::clean(element_helper::format_text($text, $courseid));
         preg_match_all(variables::TOKEN_PATTERN, self::unfiltered_html($text), $written);
         $variables = array_intersect_key(variables::get_all(), array_flip($written[1] ?? []));
-        return variables::replace($html, $variables, $user, $issue, $preview);
+        // A value prints inside the text's own formatting, so it brings no font size of its own.
+        $cleaner = fn(string $value): string => html_sanitiser::clean($value, false);
+        // Cleaned again as a whole: a value put inside a cell or a list must obey the rules of the place it fell in.
+        return html_sanitiser::clean(variables::replace($html, $variables, $user, $issue, $preview, $cleaner));
     }
 
     /**

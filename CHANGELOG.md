@@ -2,15 +2,17 @@
 
 ## Unreleased
 ### Added
-- Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist; headings, list
-  items and table rows of pasted text each start a line) in a box with a
+- Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist with lists and
+  tables; a table has a grid when it has a border, its cells keep column spans and widths in percent, and headings each
+  start a line) in a box with a
   width and a height, with variables such as `{{user:fullname}}` or `{{issue:date|strftimedatefullshort}}` for the
   values the other elements print. Each value is the issued user's, whoever or whatever generates the PDF (a filter
   such as FilterCodes reads the person generating it, the administrator on cron). A text that does not fit shrinks its
   font or overflows, by the element's setting
 - Hook `\tool_certificate\hook\collect_variables`: any plugin can declare certificate variables. The user field, legal
   name, date, code and dynamic fields elements declare theirs with the code they print with, so each variable keeps its
-  element's rule (user fields read at generation, issue and stored fields as issued)
+  element's rule (user fields read at generation, issue and stored fields as issued). A text-area certificate field, such as a
+  course's text-area custom field, keeps its lists, tables and formatting in the paragraph
 - Variables `course:startdate` and `course:enddate`: an issue in a course stores both dates when it is created; an
   issue older than this reads the course as it is
 - User field element: the username can be printed on a certificate

@@ -4,3 +4,27 @@
     overflow: hidden;
     outline: 1px dashed var(--bs-secondary, var(--secondary, #6c757d));
 }
+
+/* Lists and tables as the PDF draws them: a grid only for a table with a border. */
+.certificateelement-paragraph-text table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.certificateelement-paragraph-text th,
+.certificateelement-paragraph-text td {
+    padding: 0.2em;
+    font-weight: normal;
+    text-align: inherit;
+    vertical-align: top;
+}
+
+.certificateelement-paragraph-text table[border] th,
+.certificateelement-paragraph-text table[border] td {
+    border: 1px solid currentColor;
+}
+
+.certificateelement-paragraph-text ul,
+.certificateelement-paragraph-text ol {
+    text-align: left;
+}

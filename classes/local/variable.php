@@ -52,6 +52,9 @@ final class variable {
     /** @var bool whether template authors may choose the variable (an unlisted one still prints in a saved text) */
     private bool $listed;
 
+    /** @var \Closure|null reads the value as HTML: (stdClass $user, ?stdClass $issue, bool $preview): string */
+    private ?\Closure $htmlresolver;
+
     /**
      * Constructor.
      *
@@ -64,6 +67,8 @@ final class variable {
      * @param bool $listed whether template authors may choose the variable: an unlisted one is neither offered nor
      *     accepted in a text being saved, and still prints where a saved text names it, as the element it comes from
      *     prints a choice no longer offered
+     * @param callable|null $htmlresolver for a value written as formatted text, reads it as HTML from
+     *     ($user, $issue, $preview). The HTML is as the value was written: whoever prints it cleans it first
      * @throws \coding_exception for a key or a format name that does not match its pattern
      */
     public function __construct(
@@ -72,7 +77,8 @@ final class variable {
         string $group,
         callable $resolver,
         array $formats = [],
-        bool $listed = true
+        bool $listed = true,
+        ?callable $htmlresolver = null
     ) {
         if (!preg_match('/^' . self::KEY_PATTERN . '$/D', $key)) {
             throw new \coding_exception("Invalid certificate variable key '{$key}'");
@@ -88,6 +94,7 @@ final class variable {
         $this->resolver = \Closure::fromCallable($resolver);
         $this->formats = $formats;
         $this->listed = $listed;
+        $this->htmlresolver = $htmlresolver === null ? null : \Closure::fromCallable($htmlresolver);
     }
 
     /**
@@ -162,5 +169,26 @@ final class variable {
             $format = '';
         }
         return (string) ($this->resolver)($user, $issue, $preview, $format);
+    }
+
+    /**
+     * Whether the value is formatted text, which {@see self::resolve_html()} reads.
+     *
+     * @return bool
+     */
+    public function is_rich(): bool {
+        return $this->htmlresolver !== null;
+    }
+
+    /**
+     * Reads a rich value as HTML. The caller cleans it before printing it.
+     *
+     * @param \stdClass $user the user the certificate is for
+     * @param \stdClass|null $issue the issue, or null in a preview
+     * @param bool $preview whether this is a preview
+     * @return string the HTML, not cleaned
+     */
+    public function resolve_html(\stdClass $user, ?\stdClass $issue, bool $preview): string {
+        return (string) ($this->htmlresolver)($user, $issue, $preview);
     }
 }

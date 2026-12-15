@@ -36,6 +36,13 @@ final class variables {
     private const BRACES_PATTERN = '/\{\{.*?\}\}/s';
 
     /**
+     * @var string {@see self::TOKEN_PATTERN} with the paragraph around it when it holds nothing else: the opening
+     *     tag, its style, the key, the format and the closing tag
+     */
+    private const WRAPPED_PATTERN = '/(<p( style="[^"<>]*")?>\s*)?\{\{\s*(' . variable::KEY_PATTERN . ')(?:\s*\|\s*('
+        . variable::FORMAT_PATTERN . '))?\s*\}\}(?(1)(\s*<\/p>))/';
+
+    /**
      * Returns every variable the installed plugins declare.
      *
      * @return variable[] keyed by their key, in the order the plugins declared them
@@ -105,22 +112,42 @@ final class variables {
      * An unknown variable prints nothing on an issued certificate and stays visible in a preview,
      * so its author sees it.
      *
+     * A rich value ({@see variable::is_rich()}) prints with its formatting only when the caller gives what cleans
+     * its HTML; without it, it prints as plain text like any other. A paragraph that holds only such a variable
+     * gives way to the block the value is, as `<p><ul>` would leave an extra line; a styled one stays, as a `div`.
+     *
      * @param string $html the HTML text
      * @param variable[] $variables the known variables, keyed by their key
      * @param \stdClass $user the user the certificate is for
      * @param \stdClass|null $issue the issue, or null in a preview
      * @param bool $preview whether this is a preview
+     * @param callable|null $cleaner reduces a rich value's HTML to what the caller prints
      * @return string the HTML with the values in place
      */
-    public static function replace(string $html, array $variables, \stdClass $user, ?\stdClass $issue, bool $preview): string {
+    public static function replace(
+        string $html,
+        array $variables,
+        \stdClass $user,
+        ?\stdClass $issue,
+        bool $preview,
+        ?callable $cleaner = null
+    ): string {
         return preg_replace_callback(
-            self::TOKEN_PATTERN,
-            function (array $parts) use ($variables, $user, $issue, $preview): string {
-                $variable = $variables[$parts[1]] ?? null;
+            self::WRAPPED_PATTERN,
+            function (array $parts) use ($variables, $user, $issue, $preview, $cleaner): string {
+                [$open, $style, $key, $format, $close] = array_slice(array_pad($parts, 6, ''), 1);
+                $variable = $variables[$key] ?? null;
                 if ($variable === null) {
-                    return $preview ? $parts[0] : '';
+                    return $preview ? $parts[0] : $open . $close;
                 }
-                return self::escape($variable->resolve($user, $issue, $preview, $parts[2] ?? ''));
+                if ($cleaner === null || !$variable->is_rich()) {
+                    return $open . self::escape($variable->resolve($user, $issue, $preview, $format)) . $close;
+                }
+                $value = $cleaner($variable->resolve_html($user, $issue, $preview));
+                if ($open === '' || !preg_match('/^\s*<(div|ol|p|table|ul)\b/', $value)) {
+                    return $open . $value . $close;
+                }
+                return $style === '' ? $value : '<div' . $style . '>' . $value . '</div>';
             },
             $html
         );

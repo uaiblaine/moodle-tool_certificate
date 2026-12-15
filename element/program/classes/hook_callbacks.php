@@ -48,16 +48,18 @@ final class hook_callbacks {
             if (!preg_match('/^' . variable::KEY_PATTERN . '$/D', $key)) {
                 continue;
             }
+            $html = fn(\stdClass $user, ?\stdClass $issue, bool $preview): string => ($preview || $issue === null)
+                ? element::get_preview_value($shortname, $issue) : element::get_issue_value($issue, $shortname);
             $hook->add(new variable(
                 $key,
                 format_string($field->get('name'), true, ['context' => $context, 'escape' => false]),
                 $group,
                 fn(\stdClass $user, ?\stdClass $issue, bool $preview): string => variables::plain_from_html(
-                    ($preview || $issue === null) ? element::get_preview_value($shortname, $issue)
-                        : element::get_issue_value($issue, $shortname)
+                    $html($user, $issue, $preview)
                 ),
                 [],
-                $handler->can_view($field, 0)
+                $handler->can_view($field, 0),
+                $field->get('type') === 'textarea' ? $html : null
             ));
         }
     }
