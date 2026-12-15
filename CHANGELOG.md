@@ -2,6 +2,8 @@
 
 ## Unreleased
 ### Fixed
+- Paragraph element: the certificate fields of an issue (`{{field:coursefullname}}` and the others) are offered and
+  accepted before the first certificate is issued, and so is a new course custom field
 - The dates of the date element and of the date variables are written in the site's time zone; they were in the time
   zone of whoever or whatever generated the PDF, so the same certificate could show two different days
 ### Added
