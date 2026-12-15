@@ -105,12 +105,12 @@ class certificate {
     public static function get_issues_for_template($templateid, $limitfrom, $limitnum, $sort = '') {
         global $DB;
 
-        $sort = self::validate_sort((string) $sort);
+        $context = \context_system::instance();
+        $sort = self::validate_sort((string) $sort, self::sort_user_fields($context));
 
         $conditions = ['templateid' => $templateid];
 
         $usersquery = self::get_users_subquery();
-        $context = \context_system::instance();
         $userfields = self::get_extra_user_fields($context);
 
         $sql = "SELECT ci.id as issueid, ci.code, ci.emailed, ci.timecreated, ci.userid, ci.templateid, ci.expires,
@@ -132,29 +132,49 @@ class certificate {
      * callers pass (a flexible table's sort carries the null order on PostgreSQL).
      *
      * The lists put the sort in the query: every term must be one of the columns they select, optionally qualified
-     * by the table alias they use, so nothing else reaches the SQL.
+     * by the table alias they use, so nothing else reaches the SQL. A user field is accepted only when the list
+     * joins the user and shows that field to the viewer ({@see self::sort_user_fields()}).
      *
      * @param string $sort the sort as the caller gives it, empty for the newest first
+     * @param string[] $userfields the user fields the list may be sorted by, none when it does not join the user
      * @return string the sort to put after ORDER BY
      * @throws \coding_exception when a term is not a listed column with an optional direction
      */
-    private static function validate_sort(string $sort): string {
+    private static function validate_sort(string $sort, array $userfields = []): string {
         $sort = trim($sort);
         if ($sort === '') {
             return 'ci.timecreated DESC';
         }
         $columns = ['id', 'issueid', 'code', 'emailed', 'timecreated', 'userid', 'templateid', 'courseid', 'expires',
             'archived', 'name', 'status', 'coursename', 'contextid'];
+        $names = '(?:(?:ci|t)\.)?(?:' . implode('|', $columns) . ')';
+        if ($userfields) {
+            $names .= '|(?:u\.)?(?:' . implode('|', array_map(fn(string $field) => preg_quote($field, '/'), $userfields)) . ')';
+        }
         $terms = [];
         foreach (explode(',', $sort) as $term) {
-            $pattern = '/^\s*(?:(?:ci|t|u)\.)?(?:' . implode('|', $columns) . ')'
-                . '(?:\s+(?:ASC|DESC))?(?:\s+NULLS\s+(?:FIRST|LAST))?\s*$/i';
+            $pattern = '/^\s*(?:' . $names . ')(?:\s+(?:ASC|DESC))?(?:\s+NULLS\s+(?:FIRST|LAST))?\s*$/i';
             if (!preg_match($pattern, $term)) {
                 throw new \coding_exception('Invalid sort for the issue list');
             }
             $terms[] = trim($term);
         }
         return implode(', ', $terms);
+    }
+
+    /**
+     * The user fields a list of issues in a context may be sorted by: the name fields and the identity fields the
+     * viewer may see there.
+     *
+     * The lists also select the picture fields (`email` among them, for the avatar), which are not shown: a sort by a
+     * field the viewer cannot see would still tell its order.
+     *
+     * @param \context $context the context the list's identity fields are read in, {@see self::get_extra_user_fields()}
+     * @return string[] the field names, without the table alias
+     */
+    private static function sort_user_fields(\context $context): array {
+        $identity = \core_user\fields::for_identity($context, false)->get_required_fields();
+        return array_values(array_unique(array_merge(\core_user\fields::get_name_fields(), $identity)));
     }
 
     /**
@@ -257,7 +277,8 @@ class certificate {
     ): array {
         global $DB;
 
-        $sort = self::validate_sort((string) $sort);
+        $context = \context_course::instance($courseid);
+        $sort = self::validate_sort((string) $sort, self::sort_user_fields($context));
 
         $params = [
             'templateid' => $templateid,
@@ -272,7 +293,6 @@ class certificate {
         }
 
         $usersquery = self::get_users_subquery();
-        $context = \context_course::instance($courseid);
         $userfields = self::get_extra_user_fields($context);
 
         $sql = "SELECT ci.id as issueid, ci.code, ci.emailed, ci.timecreated, ci.userid, ci.templateid, ci.expires,
