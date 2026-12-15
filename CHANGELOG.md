@@ -11,6 +11,8 @@
 - The dates of the date element and of the date variables are written in the site's time zone; they were in the time
   zone of whoever or whatever generated the PDF, so the same certificate could show two different days
 ### Added
+- Paragraph element: the padding of a table's cells, by the table's `cellpadding` or `padding`, else the first cell's
+  `padding`: px, pt or mm, at most 40 px, 2 px when none is asked for. Every cell of a table is padded alike
 - Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist with lists and
   tables; a table has a grid when it has a border, its cells keep column spans and widths in percent, a list with no
   room in the box prints as lines, and headings each start a line) in a box with a width and a height, with

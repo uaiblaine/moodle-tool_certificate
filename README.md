@@ -71,7 +71,9 @@ height. Its text is HTML limited to `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<s
 `<tr>`, `<th>`, `<td>`), with inline styles for colour, weight, italics, underline, alignment, capitalisation,
 line height and a relative font size; images, links and every other tag or style are removed, the text of a removed
 tag kept. A table has a grid when it has a border; its cells keep their column spans and their widths in percent
-(cells merged across rows print apart, the lower ones empty), and short rows are filled with empty cells. A cell holds
+(cells merged across rows print apart, the lower ones empty), and short rows are filled with empty cells. The padding
+of its cells is the table's `cellpadding` or `padding` (in px, pt or mm, a bare number being px, at most 40 px; with
+several values the first), else the first cell's `padding`, else 2 px: every cell of a table is padded alike. A cell holds
 lines of text: a list or paragraphs in a cell print as lines, items with a bullet or their number. A table inside a
 list or a table, with more than 20 columns or past 1000 cells prints as lines. A list is drawn as one when the box is
 a few indents wide (at 12 pt, about 4 cm for one level and 1.3 cm more for each level below); otherwise its items

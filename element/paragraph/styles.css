@@ -11,9 +11,9 @@
     border-collapse: collapse;
 }
 
+/* The padding is the table's cellpadding attribute, as in the PDF. */
 .certificateelement-paragraph-text th,
 .certificateelement-paragraph-text td {
-    padding: 0.2em;
     font-weight: normal;
     text-align: inherit;
     vertical-align: top;

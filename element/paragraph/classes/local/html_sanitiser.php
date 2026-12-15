@@ -93,6 +93,15 @@ final class html_sanitiser {
         'text-transform' => '/^(none|uppercase|lowercase|capitalize)$/iD',
     ];
 
+    /** @var float the padding of a table's cells when the text sets none, in CSS pixels */
+    public const DEFAULT_PADDING = 2.0;
+
+    /** @var float the largest padding of a table's cells, in CSS pixels: a larger one is cut to it */
+    public const MAX_PADDING = 40.0;
+
+    /** @var string the attribute that carries a cell's padding to its table, removed before the text is returned */
+    private const CELL_PADDING = 'data-cellpadding';
+
     /** @var float the largest relative font size, as a multiple of the element's */
     public const MAX_RELATIVE_FONT_SIZE = 5.0;
 
@@ -260,7 +269,17 @@ final class html_sanitiser {
         if ($tag === 'table' && (int) $element->getAttribute('border') > 0) {
             $attributes['border'] = '1';
         }
+        if ($tag === 'table') {
+            $padding = self::padding($element->getAttribute('cellpadding'), $element->getAttribute('style'));
+            if ($padding !== '') {
+                $attributes['cellpadding'] = $padding;
+            }
+        }
         if ($tag === 'td' || $tag === 'th') {
+            $padding = self::padding('', $element->getAttribute('style'));
+            if ($padding !== '') {
+                $attributes[self::CELL_PADDING] = $padding;
+            }
             foreach (['colspan', 'rowspan'] as $name) {
                 $span = (int) $element->getAttribute($name);
                 if ($span > 1) {
@@ -275,6 +294,38 @@ final class html_sanitiser {
             }
         }
         return $attributes;
+    }
+
+    /**
+     * Returns the padding an element asks for, in CSS pixels, from its style or its attribute.
+     *
+     * TCPDF pads every cell of a table alike, so a table has one value: with several (`padding: 4px 10px`) the
+     * first is kept. Pixels, points and millimetres are read, and a bare number is pixels, as in HTML's
+     * `cellpadding`; any other unit is dropped, since a size relative to the font or the box has nothing to be
+     * relative to here. A value above {@see self::MAX_PADDING} is cut to it.
+     *
+     * @param string $attribute the value of the `cellpadding` attribute, or ''
+     * @param string $style the style attribute, whose `padding` takes precedence
+     * @return string such as `10` or `3.8`, or '' when none is asked for
+     */
+    private static function padding(string $attribute, string $style): string {
+        $value = $attribute;
+        if (preg_match('/(?:^|;)\s*padding\s*:\s*([^;]+)/i', $style, $matches)) {
+            $value = $matches[1];
+        }
+        $value = preg_split('/\s+/', trim($value))[0];
+        if (!preg_match('/^(\d{1,3}(?:\.\d{1,3})?)(px|pt|mm)?$/iD', $value, $matches)) {
+            return '';
+        }
+        $pixels = (float) $matches[1];
+        $unit = strtolower($matches[2] ?? 'px');
+        if ($unit === 'pt') {
+            $pixels *= 96 / 72;
+        } else if ($unit === 'mm') {
+            $pixels *= 96 / 25.4;
+        }
+        $pixels = round(min($pixels, self::MAX_PADDING), 1);
+        return rtrim(rtrim(number_format($pixels, 1, '.', ''), '0'), '.') ?: '0';
     }
 
     /**
@@ -328,6 +379,7 @@ final class html_sanitiser {
         }
         foreach (['td', 'th'] as $tag) {
             foreach ($root->getElementsByTagName($tag) as $cell) {
+                $cell->removeAttribute(self::CELL_PADDING);
                 self::flatten_blocks($cell, './/div|.//li|.//ol|.//p|.//ul');
             }
         }
@@ -413,7 +465,17 @@ final class html_sanitiser {
                 $row->appendChild(self::blank_cell($row->ownerDocument));
             }
         }
-        $table->setAttribute('cellpadding', '2');
+        if (!$table->hasAttribute('cellpadding')) {
+            // The first cell that sets a padding speaks for the table.
+            $padding = '';
+            foreach ($cells as [$cell]) {
+                $padding = $cell->getAttribute(self::CELL_PADDING);
+                if ($padding !== '') {
+                    break;
+                }
+            }
+            $table->setAttribute('cellpadding', $padding !== '' ? $padding : (string) self::DEFAULT_PADDING);
+        }
         return $columns * count($rows);
     }
 
