@@ -140,6 +140,74 @@ final class html_sanitiser_test extends advanced_testcase {
                 '<table><tr><td colspan="20">a</td></tr>' . str_repeat('<tr><td>b</td></tr>', 50) . '</table>',
                 '<div>a' . str_repeat('<br>b', 50) . '</div>',
             ],
+            'a table keeps the padding of its cellpadding attribute' => [
+                '<table cellpadding="10"><tr><td>a</td></tr></table>',
+                '<table cellpadding="10"><tr><td>a</td></tr></table>',
+            ],
+            'a table keeps the padding of its style' => [
+                '<table style="padding: 6px"><tr><td>a</td></tr></table>',
+                '<table cellpadding="6"><tr><td>a</td></tr></table>',
+            ],
+            'a padding with several values keeps the first' => [
+                '<table style="padding: 4px 10px 1px"><tr><td>a</td></tr></table>',
+                '<table cellpadding="4"><tr><td>a</td></tr></table>',
+            ],
+            'a padding in millimetres is read in pixels' => [
+                '<table style="padding: 3mm"><tr><td>a</td></tr></table>',
+                '<table cellpadding="11.3"><tr><td>a</td></tr></table>',
+            ],
+            'a padding in points is read in pixels' => [
+                '<table cellpadding="6pt"><tr><td>a</td></tr></table>',
+                '<table cellpadding="8"><tr><td>a</td></tr></table>',
+            ],
+            'a padding in em is the default' => [
+                '<table style="padding: 1em"><tr><td>a</td></tr></table>',
+                '<table cellpadding="2"><tr><td>a</td></tr></table>',
+            ],
+            'a padding in percent is the default' => [
+                '<table style="padding: 50%"><tr><td>a</td></tr></table>',
+                '<table cellpadding="2"><tr><td>a</td></tr></table>',
+            ],
+            'a negative padding is the default' => [
+                '<table style="padding: -5px"><tr><td>a</td></tr></table>',
+                '<table cellpadding="2"><tr><td>a</td></tr></table>',
+            ],
+            'a padding that is no length is the default' => [
+                '<table cellpadding="abc"><tr><td>a</td></tr></table>',
+                '<table cellpadding="2"><tr><td>a</td></tr></table>',
+            ],
+            'a padding above the largest is cut to it' => [
+                '<table cellpadding="90"><tr><td>a</td></tr></table>',
+                '<table cellpadding="40"><tr><td>a</td></tr></table>',
+            ],
+            'the style of a table wins over its attribute' => [
+                '<table cellpadding="10" style="padding: 5px"><tr><td>a</td></tr></table>',
+                '<table cellpadding="5"><tr><td>a</td></tr></table>',
+            ],
+            'no padding is a padding of zero' => [
+                '<table cellpadding="0"><tr><td>a</td></tr></table>',
+                '<table cellpadding="0"><tr><td>a</td></tr></table>',
+            ],
+            'a decimal padding is rounded to a tenth' => [
+                '<table cellpadding="2.55"><tr><td>a</td></tr></table>',
+                '<table cellpadding="2.6"><tr><td>a</td></tr></table>',
+            ],
+            'the first cell that sets a padding speaks for a table that sets none' => [
+                '<table><tr><td style="padding: 8px">a</td><td style="padding: 2px">b</td></tr></table>',
+                '<table cellpadding="8"><tr><td>a</td><td>b</td></tr></table>',
+            ],
+            'the padding of a table wins over its cells' => [
+                '<table cellpadding="12"><tr><td style="padding: 8px">a</td></tr></table>',
+                '<table cellpadding="12"><tr><td>a</td></tr></table>',
+            ],
+            'the padding of a cell outside a table goes' => [
+                'x<td style="padding: 8px">a</td>',
+                'xa',
+            ],
+            'the padding of a cell of a table that becomes lines goes' => [
+                '<ul><li><table><tr><td style="padding: 8px">a</td></tr></table></li></ul>',
+                '<ul><li><div>a</div></li></ul>',
+            ],
             'a rule is a line break' => ['a<hr>b', 'a<br>b'],
             'other blocks are blocks of their own' => [
                 '<blockquote><p>quote</p></blockquote><section>part</section>',
@@ -223,6 +291,17 @@ final class html_sanitiser_test extends advanced_testcase {
                 false
             )
         );
+    }
+
+    /**
+     * What the allowlist returns is what it returns again, and no cell is left with the padding it carried.
+     */
+    public function test_a_padding_is_cleaned_once(): void {
+        foreach (self::clean_provider() as [$html]) {
+            $once = html_sanitiser::clean($html);
+            $this->assertSame($once, html_sanitiser::clean($once), $html);
+            $this->assertStringNotContainsString('data-cellpadding', $once, $html);
+        }
     }
 
     /**

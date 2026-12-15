@@ -1,0 +1,1 @@
+s/\$padding = self::padding\('', \$element->getAttribute\('style'\)\);\n            if \(\$padding !== ''\) \{\n                \$attributes\[self::CELL_PADDING\]/\$padding = '';\n            if (\$padding !== '') {\n                \$attributes[self::CELL_PADDING]/;

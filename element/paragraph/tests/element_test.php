@@ -336,6 +336,33 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * The padding a table asks for makes its cells, and so the text, taller: by the table's attribute, its style or
+     * its first cell's, and the default where it asks for none.
+     */
+    public function test_a_table_padding_makes_the_cells_taller(): void {
+        $this->setAdminUser();
+        $height = function (string $table): float {
+            $element = $this->create_paragraph(['text' => $table, 'width' => 120, 'height' => 200]);
+            $html = $element->get_html(\core_user::get_user(get_admin()->id), null, true);
+            return $element->get_layout($this->real_pdf(), $html, 'freesans', '')['height'];
+        };
+        $cells = '<tr><td>one</td><td>two</td></tr><tr><td>three</td><td>four</td></tr></table>';
+        $default = $height('<table border="1">' . $cells);
+
+        $this->assertEqualsWithDelta($default, $height('<table border="1" cellpadding="2">' . $cells), 0.01);
+        $this->assertGreaterThan($default + 5, $height('<table border="1" cellpadding="10">' . $cells));
+        $this->assertGreaterThan($default + 5, $height('<table border="1" style="padding: 10px">' . $cells));
+        $padded = '<table border="1"><tr><td style="padding: 10px">one</td><td>two</td></tr>';
+        $this->assertGreaterThan($default + 5, $height($padded . '<tr><td>three</td><td>four</td></tr></table>'));
+        // Cut at the largest.
+        $this->assertEqualsWithDelta(
+            $height('<table border="1" cellpadding="40">' . $cells),
+            $height('<table border="1" cellpadding="400">' . $cells),
+            0.01
+        );
+    }
+
+    /**
      * A list that leaves TCPDF no room prints, and measures, as lines: drawn as a list it would add pages until
      * the memory runs out. An ordered list three levels deep in a box 4 cm wide is one TCPDF does that with.
      */
