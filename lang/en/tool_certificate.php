@@ -161,6 +161,7 @@ $string['posx'] = 'Position X';
 $string['posx_help'] = 'This is the position in mm from the top left corner you wish the element\'s reference point to locate in the x direction.';
 $string['posy'] = 'Position Y';
 $string['posy_help'] = 'This is the position in mm from the top left corner you wish the element\'s reference point to locate in the y direction.';
+$string['previewcertificate'] = 'Preview certificate';
 $string['privacy:metadata:core_customfield'] = 'The values of the certificate\'s custom fields stored with each issued certificate, such as the course name and the grade';
 $string['privacy:metadata:core_files'] = 'The PDF of each issued certificate';
 $string['privacy:metadata:tool_certificate:issues'] = 'The list of issued certificates';

@@ -26,7 +26,8 @@
         "addbuttonicon": true,
         "addbuttonurl": "",
         "addbuttonclasses": ["disabled", "p-3"],
-        "addbuttonattrs": [{"name": "data-foo", "value": "bar"}]
+        "addbuttonattrs": [{"name": "data-foo", "value": "bar"}],
+        "previewurl": "https://example.com/admin/tool/certificate/view.php?templateid=1&preview=1&code=previewing"
     }
 }}
 <div>
@@ -37,6 +38,11 @@
         {{#addbuttonicon}}{{#pix}}t/add, core{{/pix}}{{/addbuttonicon}}{{#addbuttontitle}}{{addbuttontitle}}{{/addbuttontitle}}
         </a>
     {{/addbutton}}
+    {{#previewurl}}
+        {{! Floated after the add button, so it sits to its left. }}
+        <a href="{{previewurl}}" class="btn btn-secondary float-end mb-3 me-2" target="_blank"
+           data-element="previewbutton">{{#str}} previewcertificate, tool_certificate {{/str}}</a>
+    {{/previewurl}}
     {{#heading}}
         <h2>{{{heading}}}</h2>
     {{/heading}}
