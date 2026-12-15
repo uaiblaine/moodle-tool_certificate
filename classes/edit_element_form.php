@@ -142,6 +142,13 @@ class edit_element_form extends dynamic_form {
      */
     protected function check_access_for_dynamic_submission(): void {
         $this->get_template()->require_can_manage();
+        // A new element is of a type the template editor offers: enabled, and one the user may add.
+        if (!$this->get_element()->get_id()) {
+            $type = (string) $this->get_element()->get_element();
+            if (!array_key_exists($type, element_helper::get_available_element_types())) {
+                throw new \moodle_exception('elementtypenotavailable', 'tool_certificate');
+            }
+        }
     }
 
     /**

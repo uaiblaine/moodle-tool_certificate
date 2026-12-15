@@ -36,6 +36,9 @@ use certificateelement_paragraph\local\html_sanitiser;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class element_helper {
+    /** @var string how TCPDF finds a stylesheet link in an HTML text ({@see \TCPDF::getHtmlDomArray()}) */
+    private const TCPDF_LINK_PATTERN = '/<link([^\>]*?)>/is';
+
     /**
      * @var int the top-left of element
      */
@@ -90,7 +93,84 @@ class element_helper {
             $w += 0.0001;
         }
         $pdf->setCellPaddings(0, 0, 0, 0);
-        $pdf->writeHTMLCell($w, 0, $x, $y, self::fit_lists($pdf, (string) $content, (float) $w), 0, 0, false, true, $align);
+        $html = self::fit_lists($pdf, self::without_fetches((string) $content), (float) $w);
+        $pdf->writeHTMLCell($w, 0, $x, $y, $html, 0, 0, false, true, $align);
+    }
+
+    /**
+     * Removes from an HTML text the tags TCPDF would fetch a file for: images and stylesheets.
+     *
+     * TCPDF reads what an `<img>` or a stylesheet `<link>` names with the server's own access, by URL (plain cURL, no
+     * Moodle proxy or blocked hosts) or by path, so a text a template author writes would reach internal addresses
+     * and local files. A certificate text has no file area for an image to come from. Tags are told apart as TCPDF
+     * tells them ({@see \TCPDF::getHtmlDomArray()}): the same split and tag-name reading for an image, the same pattern
+     * for a stylesheet, repeated until the text no longer changes. A text the patterns cannot read prints nothing.
+     *
+     * @param string $html the HTML text
+     * @return string the text without those tags
+     */
+    public static function without_fetches(string $html): string {
+        // TCPDF's strip_tags() drops a NUL after this filter would have judged the tag around it.
+        $html = str_replace("\0", '', $html);
+        // Removing a tag joins its neighbours into a new one (`<li<link>nk`): repeat until nothing changes.
+        do {
+            $before = $html;
+            $html = preg_replace(self::TCPDF_LINK_PATTERN, '', $html);
+            $parts = $html === null ? false : preg_split('/(<[^>]+>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+            if ($parts === false) {
+                return '';
+            }
+            $html = '';
+            foreach ($parts as $part) {
+                $istag = $part[0] === '<' && substr($part, -1) === '>';
+                if ($istag && preg_match('/[\/]?([a-zA-Z0-9]*)/', substr($part, 1, -1), $tag) && strtolower($tag[1]) === 'img') {
+                    continue;
+                }
+                $html .= $part;
+            }
+        } while ($html !== $before);
+        return $html;
+    }
+
+    /**
+     * Removes from an SVG image every image it embeds that TCPDF would fetch, by URL or by path.
+     *
+     * TCPDF's SVG reader ({@see \TCPDF::ImageSVG()}) loads an `<image>` from its link with the server's own access;
+     * only a PNG, JPEG or GIF written into the file as a base64 `data:` link is kept (an SVG one would be read as an
+     * SVG in its turn). An image that is not well-formed XML is not drawn at all.
+     *
+     * @param string $svg the SVG document
+     * @return string|null the SVG without such images, null when it cannot be read
+     */
+    public static function svg_without_fetches(string $svg): ?string {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $dom->loadXML($svg, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if (!$loaded) {
+            return null;
+        }
+        $xpath = new \DOMXPath($dom);
+        $images = iterator_to_array($xpath->query('//*[local-name()="image"]'));
+        foreach ($images as $image) {
+            // TCPDF's parser has no namespaces: it reads the attribute literally named `xlink:href`, bound or not, so
+            // every attribute whose written name ends in `href` is judged, each by its own value.
+            $embedded = false;
+            foreach ($image->attributes as $attribute) {
+                if (str_ends_with(strtolower($attribute->nodeName), 'href')) {
+                    $embedded = (bool) preg_match('~^data:image/(png|jpe?g|gif);base64,~i', trim($attribute->value));
+                    if (!$embedded) {
+                        break;
+                    }
+                }
+            }
+            if (!$embedded) {
+                $image->parentNode->removeChild($image);
+            }
+        }
+        $result = $dom->saveXML();
+        return $result === false ? null : $result;
     }
 
     /**
@@ -670,7 +750,11 @@ class element_helper {
         }
 
         if ($mimetype == 'image/svg+xml') {
-            $pdf->ImageSVG($img, $element->get_posx(), $element->get_posy(), $width, $height);
+            $svg = self::svg_without_fetches($file instanceof \stored_file ? $file->get_content() : '');
+            if ($svg === null) {
+                return;
+            }
+            $pdf->ImageSVG('@' . $svg, $element->get_posx(), $element->get_posy(), $width, $height);
         } else {
             $pdf->Image($img, $element->get_posx(), $element->get_posy(), $width, $height);
         }
