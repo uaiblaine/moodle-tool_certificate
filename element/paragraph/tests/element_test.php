@@ -113,14 +113,14 @@ final class element_test extends advanced_testcase {
     protected function guarded_pdf(): \pdf {
         $pdf = new class extends \pdf {
             /**
-             * Refuses a sixth page.
+             * Refuses a sixth page. TCPDF's own method name, which the naming rule does not allow.
              *
              * @param string $orientation the orientation
              * @param mixed $format the format
              * @param bool $tocpage whether it is a table of contents
              * @return void
              */
-            public function startPage($orientation = '', $format = '', $tocpage = false) {
+            public function startPage($orientation = '', $format = '', $tocpage = false) { // phpcs:ignore moodle.NamingConventions
                 if ($this->page >= 5) {
                     throw new \RuntimeException('Pages without end.');
                 }
