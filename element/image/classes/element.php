@@ -144,18 +144,15 @@ class element extends \tool_certificate\element {
             $arrtostore['isbackground'] = !empty($data->isbackground);
         }
 
-        if (!empty($data->fileid)) {
-            // Array of data we will be storing in the database.
-            $fs = get_file_storage();
-            if ($file = $fs->get_file_by_id($data->fileid)) {
-                $arrtostore += [
-                    'contextid' => $file->get_contextid(),
-                    'filearea' => $file->get_filearea(),
-                    'itemid' => $file->get_itemid(),
-                    'filepath' => $file->get_filepath(),
-                    'filename' => $file->get_filename(),
-                ];
-            }
+        // A shared image only: the id is posted, and get_shared_file() would read any file it named.
+        if (!empty($data->fileid) && ($file = element_helper::get_shared_image((int) $data->fileid))) {
+            $arrtostore += [
+                'contextid' => $file->get_contextid(),
+                'filearea' => $file->get_filearea(),
+                'itemid' => $file->get_itemid(),
+                'filepath' => $file->get_filepath(),
+                'filename' => $file->get_filename(),
+            ];
         }
 
         return json_encode($arrtostore);
@@ -296,20 +293,17 @@ class element extends \tool_certificate\element {
      */
     public function get_shared_file(): ?\stored_file {
         $imageinfo = json_decode($this->get_data() ?? '');
-        if (
-            !empty($imageinfo->filename) &&
-                $file = get_file_storage()->get_file(
-                    $imageinfo->contextid,
-                    'tool_certificate',
-                    $imageinfo->filearea,
-                    $imageinfo->itemid,
-                    $imageinfo->filepath,
-                    $imageinfo->filename
-                )
-        ) {
-            return $file;
+        if (!is_object($imageinfo) || empty($imageinfo->filename)) {
+            return null;
         }
-        return null;
+        // The row may predate the save's check or come from a duplicate: only a shared image is read.
+        return element_helper::get_shared_image_at(
+            $imageinfo->contextid ?? null,
+            $imageinfo->filearea ?? null,
+            $imageinfo->itemid ?? null,
+            $imageinfo->filepath ?? null,
+            $imageinfo->filename
+        );
     }
 
     /**

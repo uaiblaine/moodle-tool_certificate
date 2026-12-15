@@ -1,0 +1,1 @@
+s/throw new \\required_capability_exception\(\\context_system::instance\(\), 'tool\/certificate:manage', 'nopermissions', ''\);/throw new \\required_capability_exception(\$template ? \$template->get_context() : \\context_system::instance(), 'tool\/certificate:manage', 'nopermissions', '');/;

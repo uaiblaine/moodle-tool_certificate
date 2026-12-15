@@ -135,9 +135,13 @@ class element_helper {
     /**
      * Removes from an SVG image every image it embeds that TCPDF would fetch, by URL or by path.
      *
-     * TCPDF's SVG reader ({@see \TCPDF::ImageSVG()}) loads an `<image>` from its link with the server's own access;
-     * only a PNG, JPEG or GIF written into the file as a base64 `data:` link is kept (an SVG one would be read as an
-     * SVG in its turn). An image that is not well-formed XML is not drawn at all.
+     * TCPDF's SVG reader ({@see \TCPDF::ImageSVG()}) loads an `<image>` from its link with the server's own access.
+     * Elements are read as TCPDF reads them ({@see \TCPDF::startSVGElementHandler()}): by the written name without
+     * its prefixes, bound or not (`x:image` is an image to TCPDF, a `x:image` element to the DOM), compared here in
+     * any case. Only a PNG, JPEG or GIF written into the file as a base64 `data:` link is kept, judged by what it
+     * decodes to, as TCPDF judges the type of what it draws (an SVG would be read as an SVG in its turn). An image
+     * that is not well-formed XML is not drawn at all, nor one with a document type: TCPDF's parser expands the
+     * entities it declares, which this reading would not have judged.
      *
      * @param string $svg the SVG document
      * @return string|null the SVG without such images, null when it cannot be read
@@ -148,29 +152,49 @@ class element_helper {
         $loaded = $dom->loadXML($svg, LIBXML_NONET);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
-        if (!$loaded) {
+        if (!$loaded || $dom->doctype !== null) {
             return null;
         }
-        $xpath = new \DOMXPath($dom);
-        $images = iterator_to_array($xpath->query('//*[local-name()="image"]'));
-        foreach ($images as $image) {
+        $elements = iterator_to_array($dom->getElementsByTagName('*'));
+        foreach ($elements as $element) {
+            $parts = explode(':', $element->nodeName);
+            if (strtolower(end($parts)) !== 'image') {
+                continue;
+            }
             // TCPDF's parser has no namespaces: it reads the attribute literally named `xlink:href`, bound or not, so
             // every attribute whose written name ends in `href` is judged, each by its own value.
             $embedded = false;
-            foreach ($image->attributes as $attribute) {
+            foreach ($element->attributes as $attribute) {
                 if (str_ends_with(strtolower($attribute->nodeName), 'href')) {
-                    $embedded = (bool) preg_match('~^data:image/(png|jpe?g|gif);base64,~i', trim($attribute->value));
+                    $embedded = self::svg_embeds_a_bitmap($attribute->value);
                     if (!$embedded) {
                         break;
                     }
                 }
             }
-            if (!$embedded) {
-                $image->parentNode->removeChild($image);
+            if (!$embedded && $element->parentNode) {
+                $element->parentNode->removeChild($element);
             }
         }
         $result = $dom->saveXML();
         return $result === false ? null : $result;
+    }
+
+    /**
+     * Whether an SVG image link is one TCPDF draws from the link itself, and draws as a PNG, JPEG or GIF.
+     *
+     * TCPDF takes a link matching its own `data:` pattern as written data, which it decodes and types by content
+     * ({@see \TCPDF::Image()}); any other link is a path or a URL it reads.
+     *
+     * @param string $link the link, as the attribute holds it
+     * @return bool
+     */
+    private static function svg_embeds_a_bitmap(string $link): bool {
+        if (!preg_match('/^data:image\/[^;]+;base64,/', $link, $prefix)) {
+            return false;
+        }
+        $size = @getimagesizefromstring((string) base64_decode(substr($link, strlen($prefix[0]))));
+        return $size !== false && in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF], true);
     }
 
     /**
@@ -740,23 +764,26 @@ class element_helper {
     public static function render_image(\pdf $pdf, element $element, $file, array $fileinfo, $width, $height) {
         [$width, $height] = array_values(self::calculate_image_size($file, $fileinfo, $width, $height));
 
-        if ($file instanceof \stored_file) {
-            // To pass an image as a data string, the PDF library requires the string to be prefixed with '@'.
-            $img = '@' . $file->get_content();
-            $mimetype = $file->get_mimetype();
-        } else {
-            $img = $file;
-            $mimetype = 'image/jpg';
+        if (!($file instanceof \stored_file)) {
+            // A path the code itself names (the default user picture), never a stored file.
+            $pdf->Image($file, $element->get_posx(), $element->get_posy(), $width, $height);
+            return;
         }
 
-        if ($mimetype == 'image/svg+xml') {
-            $svg = self::svg_without_fetches($file instanceof \stored_file ? $file->get_content() : '');
-            if ($svg === null) {
-                return;
-            }
+        // The type comes from the bytes: core derives a stored file's mimetype from its name, and TCPDF decides from
+        // the content, so a name cannot choose the branch (an SVG named `.png` would reach TCPDF's SVG reader, which
+        // may fetch what the SVG names).
+        $content = $file->get_content();
+        $size = @getimagesizefromstring($content);
+        if ($size !== false && in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF], true)) {
+            // To pass an image as a data string, the PDF library requires the string to be prefixed with '@'.
+            $pdf->Image('@' . $content, $element->get_posx(), $element->get_posy(), $width, $height);
+            return;
+        }
+        // Anything else is read as an SVG, or not drawn: what is not well-formed XML gives null.
+        $svg = self::svg_without_fetches($content);
+        if ($svg !== null) {
             $pdf->ImageSVG('@' . $svg, $element->get_posx(), $element->get_posy(), $width, $height);
-        } else {
-            $pdf->Image($img, $element->get_posx(), $element->get_posy(), $width, $height);
         }
     }
 
@@ -792,6 +819,67 @@ class element_helper {
         }
 
         return $arrfiles;
+    }
+
+    /**
+     * The shared image a request names by its file id, or null when the id names any other file.
+     *
+     * The element forms offer only the shared images ({@see self::render_shared_image_picker_element()}), but the
+     * elements' saves take the id from whoever calls them, and an element reads back whatever file it references.
+     *
+     * @param int $fileid the file id
+     * @return \stored_file|null
+     */
+    public static function get_shared_image(int $fileid): ?\stored_file {
+        return self::only_if_shared_image(get_file_storage()->get_file_by_id($fileid) ?: null);
+    }
+
+    /**
+     * The shared image stored coordinates name, or null when they name any other file.
+     *
+     * An element row saved before its save checked the file, or copied from one, can hold any coordinates, so the
+     * reader asks again what the save asks ({@see self::get_shared_image()}).
+     *
+     * @param string|int|null $contextid the stored context id
+     * @param string|null $filearea the stored file area
+     * @param string|int|null $itemid the stored item id
+     * @param string|null $filepath the stored file path
+     * @param string|null $filename the stored file name
+     * @return \stored_file|null
+     */
+    public static function get_shared_image_at($contextid, $filearea, $itemid, $filepath, $filename): ?\stored_file {
+        foreach ([$contextid, $filearea, $itemid, $filepath, $filename] as $coordinate) {
+            if (!is_scalar($coordinate)) {
+                return null;
+            }
+        }
+        $file = get_file_storage()->get_file(
+            (int) $contextid,
+            'tool_certificate',
+            (string) $filearea,
+            (int) $itemid,
+            (string) $filepath,
+            (string) $filename
+        );
+        return self::only_if_shared_image($file ?: null);
+    }
+
+    /**
+     * The file when it is a shared image (system context, `tool_certificate`, `image`), else null.
+     *
+     * @param \stored_file|null $file the file
+     * @return \stored_file|null
+     */
+    private static function only_if_shared_image(?\stored_file $file): ?\stored_file {
+        if (
+            !$file || $file->is_directory()
+            || (int) $file->get_contextid() !== (int) \context_system::instance()->id
+            || $file->get_component() !== 'tool_certificate'
+            || $file->get_filearea() !== 'image'
+        ) {
+            return null;
+        }
+        return $file;
     }
 
     /**

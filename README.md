@@ -122,13 +122,15 @@ Security notes
   sign: the PDFs are issued unsigned, with a debugging message, until the passphrase is entered again in each digital
   signature element. The key lives in `$CFG->secretdataroot` (by default `$CFG->dataroot/secret`), so that directory
   must be shared by every web node and by cron, and restored with the database. The signing certificate file, which
-  holds the private key, is no longer served by the plugin's file serving (`pluginfile.php`); the PDF reads it. A
-  template manager who edits the element still gets the file in their own draft area, as the file manager shows it
-  (and could replace it anyway).
+  holds the private key, is no longer served by the plugin's file serving (`pluginfile.php`), nor copied into the
+  draft area of a manager who edits or duplicates the element; the PDF reads it. The element's form names the stored
+  file and offers an empty file manager for a replacement and a box to remove it.
 - **Verification codes.** A code is ten random digits and two letters or digits, from PHP's cryptographic generator. The
   verification page (`index.php`) and the certificate page given a code (`view.php`) answer whoever holds
   `tool/certificate:verify` (guests by default) and are not rate limited: Moodle has no request limiter a plugin can
   use, so a site that wants one sets it in front of Moodle, on the web server or the proxy, for
-  `/admin/tool/certificate/index.php` and `/admin/tool/certificate/view.php`.
+  `/admin/tool/certificate/index.php` and `/admin/tool/certificate/view.php`. The setting "Verifiers download the
+  certificate" (`tool_certificate/verifierdownload`, on by default) decides whether a verifier also opens the PDF;
+  off, verifying shows the result only, and the PDF stays with its holder and the staff who may view the certificate.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
   before any is read.

@@ -27,12 +27,11 @@ require_once($CFG->libdir . '/adminlib.php');
 
 $pageid = optional_param('pageid', 0, PARAM_INT);
 $action = optional_param('action', null, PARAM_ALPHANUMEXT);
+// A missing page or template is refused as one the user does not manage, before anything tells them apart.
 if ($pageid && $action) {
-    $page = \tool_certificate\page::instance($pageid);
-    $template = $page->get_template();
+    $template = \tool_certificate\template::require_manageable_for_page($pageid);
 } else {
-    $templateid = required_param('id', PARAM_INT);
-    $template = \tool_certificate\template::instance($templateid);
+    $template = \tool_certificate\template::require_manageable(required_param('id', PARAM_INT));
 }
 
 $pageurl = new moodle_url('/admin/tool/certificate/template.php', ['id' => $template->get_id()]);
@@ -45,8 +44,6 @@ if ($template->get_context()->contextlevel == CONTEXT_COURSE) {
 } else {
     admin_externalpage_setup('tool_certificate/managetemplates', '', null, $pageurl, ['nosearch' => true]);
 }
-
-$template->require_can_manage();
 
 if ($action && $pageid) {
     require_sesskey();

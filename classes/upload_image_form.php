@@ -40,16 +40,26 @@ class upload_image_form extends \moodleform {
     protected $filemanageroptions = [];
 
     /**
+     * The file manager's options, which the save applies too ({@see certificate::upload_files()}): the draft area is
+     * the client's, and the form's limits are the server's.
+     *
+     * @return array
+     */
+    public static function get_filemanager_options(): array {
+        global $CFG;
+        return [
+            'maxbytes' => $CFG->maxbytes,
+            'subdirs' => 1,
+            'accepted_types' => 'web_image',
+        ];
+    }
+
+    /**
      * Form definition.
      */
     public function definition() {
-        global $CFG;
-
         $mform = $this->_form;
-        $this->filemanageroptions = [
-            'maxbytes' => $CFG->maxbytes,
-            'subdirs' => 1,
-            'accepted_types' => 'web_image', ];
+        $this->filemanageroptions = self::get_filemanager_options();
         $mform->addElement(
             'filemanager',
             'certificateimage',

@@ -1,0 +1,1 @@
+s/return element_helper::get_shared_image_at\(/return get_file_storage()->get_file($imageinfo->contextid, 'tool_certificate', $imageinfo->filearea, $imageinfo->itemid, $imageinfo->filepath, $imageinfo->filename) ?: null; element_helper::get_shared_image_at(/;

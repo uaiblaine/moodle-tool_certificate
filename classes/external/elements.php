@@ -50,9 +50,8 @@ class elements extends external_api {
     public static function delete_element($elementid) {
         $params = self::validate_parameters(self::delete_element_parameters(), ['id' => $elementid]);
         self::validate_context(\context_system::instance());
-        $template = template::find_by_element_id($params['id']);
-        $template->require_can_manage();
-        $template->delete_element($elementid);
+        $template = template::require_manageable(0, $params['id']);
+        $template->delete_element($params['id']);
     }
 
     /**
@@ -94,8 +93,7 @@ class elements extends external_api {
             ['id' => $elementid, 'sequence' => $sequence, 'posx' => $posx, 'posy' => $posy]
         );
         self::validate_context(\context_system::instance());
-        $template = template::find_by_element_id($params['id']);
-        $template->require_can_manage();
+        $template = template::require_manageable(0, $params['id']);
         if (isset($params['sequence'])) {
             return $template->update_element_sequence($params['id'], $params['sequence']);
         }

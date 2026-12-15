@@ -374,6 +374,148 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * The draft files of the current user that hold a given content.
+     *
+     * @param string $contenthash the content's hash
+     * @return int how many draft files hold it
+     */
+    protected function drafts_holding(string $contenthash): int {
+        global $DB, $USER;
+        return $DB->count_records('files', [
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'contenthash' => $contenthash,
+        ]);
+    }
+
+    /**
+     * The element's stored signing certificate.
+     *
+     * @param int $id the element id
+     * @return \stored_file|null
+     */
+    protected function signing_file(int $id): ?\stored_file {
+        return \tool_certificate\element::instance($id)->get_signature_file();
+    }
+
+    /**
+     * The signing certificate holds a private key: the edit form shows its name, never copies it into the editor's
+     * draft area (where draftfile.php would serve it), and an empty file manager keeps it.
+     */
+    public function test_the_signing_certificate_never_reaches_a_draft_area(): void {
+        global $CFG, $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $crt = file_get_contents(__DIR__ . '/fixtures/signature_encrypted.crt');
+        $png = file_get_contents($CFG->dirroot . '/lib/tests/fixtures/gd-logo.png');
+        $result = $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'image' => $this->draft_area($png, 'seal.png'),
+            'signature' => $this->draft_area($crt, 'registrar.crt'),
+        ]);
+        $this->assertTrue($result['submitted']);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+        $stored = $this->signing_file($id);
+        $this->assertNotNull($stored);
+        $crthash = $stored->get_contenthash();
+        $imagehash = \tool_certificate\element::instance($id)->get_file()->get_contenthash();
+        // The uploads went through draft areas: clear them, so only the edit form can put the files back there.
+        $DB->delete_records('files', ['component' => 'user', 'filearea' => 'draft']);
+
+        // The edit form, opened as the template editor's modal opens it.
+        $form = dynamic_form_service::execute(edit_element_form::class, http_build_query(['id' => $id], '', '&'));
+
+        $this->assertSame(0, $this->drafts_holding($crthash));
+        // Control in the same form: the element's image is copied into its file manager, as before.
+        $this->assertSame(1, $this->drafts_holding($imagehash));
+        // The form names the configured file instead.
+        $this->assertStringContainsString('registrar.crt', $form['html']);
+
+        // Saved with the signature file manager left empty, the stored certificate stays.
+        $this->assertTrue($this->submit_form(['id' => $id, 'signaturename' => 'Dean'])['submitted']);
+        $this->assertSame($crthash, $this->signing_file($id)?->get_contenthash());
+        $this->assertSame('Dean', $this->stored_data($id)['signaturename']);
+
+        // Control: an uploaded file replaces it, and the removal box removes it.
+        $this->submit_form(['id' => $id, 'signature' => $this->draft_area('other', 'other.crt')]);
+        $this->assertSame('other.crt', $this->signing_file($id)?->get_filename());
+        $this->submit_form(['id' => $id, 'signatureremove' => 1]);
+        $this->assertNull($this->signing_file($id));
+    }
+
+    /**
+     * A duplicate copies the signing certificate straight to the copy, never through the duplicator's draft area.
+     */
+    public function test_a_duplicate_copies_the_signing_certificate_without_a_draft(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $crt = file_get_contents(__DIR__ . '/fixtures/signature_encrypted.crt');
+        $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signature' => $this->draft_area($crt),
+        ]);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+        $crthash = $this->signing_file($id)->get_contenthash();
+        $DB->delete_records('files', ['component' => 'user', 'filearea' => 'draft']);
+
+        $copy = \tool_certificate\template::instance($template->get_id())->duplicate();
+
+        $this->assertSame(0, $this->drafts_holding($crthash));
+        // Control: the copy signs with the same certificate.
+        $elements = [];
+        foreach ($copy->get_pages() as $page) {
+            $elements = array_merge($elements, array_values($page->get_elements()));
+        }
+        $this->assertCount(1, $elements);
+        $this->assertSame($crthash, $this->signing_file($elements[0]->get_id())?->get_contenthash());
+    }
+
+    /**
+     * The save stores no reference to a file the request names for the signature: the signing certificate is the
+     * element's own upload, and nothing reads such a reference.
+     */
+    public function test_a_named_signature_file_is_not_stored(): void {
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $other = $this->get_generator()->create_template((object) ['name' => 'Other']);
+        $foreign = get_file_storage()->create_file_from_string([
+            'contextid' => $other->get_context()->id,
+            'component' => 'tool_certificate',
+            'filearea' => 'elementaux',
+            'itemid' => 999,
+            'filepath' => '/',
+            'filename' => 'someone-else.crt',
+        ], 'KEY');
+
+        $element = $this->get_generator()->create_element($pageid, 'digitalsignature', [
+            'name' => 'Signature',
+            'image' => $this->draft_area(null),
+            'signature' => $this->draft_area('mine', 'mine.crt'),
+            'signaturefileid' => $foreign->get_id(),
+            'signaturename' => 'Registrar',
+            'signaturelocation' => '',
+            'signaturereason' => '',
+            'signaturecontactinfo' => '',
+            'width' => 20,
+            'height' => 10,
+        ]);
+
+        $stored = $this->stored_data($element->get_id());
+        $this->assertStringNotContainsString('someone-else', json_encode($stored));
+        $this->assertArrayNotHasKey('signaturecontextid', $stored);
+        // Control: the same save stored the rest, and the element's own upload.
+        $this->assertSame('Registrar', $stored['signaturename']);
+        $this->assertSame('mine.crt', $this->signing_file($element->get_id())?->get_filename());
+    }
+
+    /**
      * Tests that the edit element form can be initiated without any errors
      */
     public function test_edit_element_form(): void {

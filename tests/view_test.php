@@ -167,4 +167,113 @@ final class view_test extends \advanced_testcase {
             $this->assertSame('redirecterrordetected', $e->errorcode);
         }
     }
+
+    /**
+     * A teacher whose enrolment is suspended, in a course open to guests without a password, previews no template of
+     * the course; their enrolment active again, the preview is drawn.
+     */
+    public function test_a_lapsed_teacher_previews_no_course_template(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $coursecontext = \context_course::instance($course->id);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        /** @var \tool_certificate_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('tool_certificate');
+        $template = $generator->create_template((object) ['name' => 'Course template', 'contextid' => $coursecontext->id]);
+        $generator->create_page($template);
+        $guest = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        enrol_get_plugin('guest')->update_status($guest, ENROL_INSTANCE_ENABLED);
+        $manual = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_SUSPENDED);
+
+        $this->setUser($teacher);
+        // The convenient facts: the role outlives the enrolment, and core lets the teacher in as a guest.
+        $this->assertTrue(has_capability('tool/certificate:manage', $coursecontext));
+        $this->assertTrue(can_access_course($course));
+        $this->assert_not_found(['code' => 'x', 'preview' => 1, 'templateid' => $template->get_id()]);
+
+        // Control: the enrolment active again, the same request draws the preview.
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_ACTIVE);
+        $this->setUser($teacher);
+        $this->assertStringStartsWith('%PDF', $this->view(['code' => 'x', 'preview' => 1, 'templateid' => $template->get_id()]));
+    }
+
+    /**
+     * With "Verifiers download the certificate" off, a verifier who is neither the holder nor staff is sent on without
+     * the certificate's file being built for them; with it on, as before, the file is built and they are sent to it.
+     */
+    public function test_a_verifier_gets_no_file_when_verifiers_do_not_download(): void {
+        $this->resetAfterTest();
+        /** @var \tool_certificate_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('tool_certificate');
+        $template = $generator->create_template((object) ['name' => 'Certificate 1']);
+        $generator->create_page($template);
+        $holder = $this->getDataGenerator()->create_user();
+        $issue = $generator->issue($template, $holder);
+        $files = fn(): int => count(get_file_storage()->get_area_files(
+            \context_system::instance()->id,
+            'tool_certificate',
+            'issues',
+            $issue->id,
+            'id',
+            false
+        ));
+        get_file_storage()->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
+        set_config('verifierdownload', '0', 'tool_certificate');
+
+        $this->setUser($this->getDataGenerator()->create_user());
+        // The convenient fact: a signed-in user verifies by default.
+        $this->assertTrue(\tool_certificate\permission::can_verify());
+        try {
+            $this->view(['code' => $issue->code]);
+            $this->fail('The verifier was not redirected');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('redirecterrordetected', $e->errorcode);
+        }
+        $this->assertSame(0, $files());
+
+        // Control: with the setting on, the same request builds the file it redirects to.
+        set_config('verifierdownload', '1', 'tool_certificate');
+        try {
+            $this->view(['code' => $issue->code]);
+            $this->fail('The verifier was not redirected');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('redirecterrordetected', $e->errorcode);
+        }
+        $this->assertSame(1, $files());
+    }
+
+    /**
+     * The verification result offers the certificate's file only to a reader who may download it.
+     */
+    public function test_the_verification_result_offers_the_file_only_to_who_may_download_it(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        /** @var \tool_certificate_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('tool_certificate');
+        $template = $generator->create_template((object) ['name' => 'Certificate 1']);
+        $holder = $this->getDataGenerator()->create_user();
+        $issue = $generator->issue($template, $holder);
+        $render = function () use ($PAGE, $issue): string {
+            $result = \tool_certificate\certificate::verify($issue->code);
+            $this->assertTrue($result->success);
+            return $PAGE->get_renderer('core')->render(new \tool_certificate\output\verify_certificate_result($result->issue));
+        };
+        $link = 'view.php?code=' . $issue->code;
+        set_config('verifierdownload', '0', 'tool_certificate');
+
+        $this->setUser($this->getDataGenerator()->create_user());
+        $html = $render();
+        $this->assertStringNotContainsString($link, $html);
+        // The result itself is shown.
+        $this->assertStringContainsString('Certificate 1', $html);
+
+        // Controls: the holder is offered the file, and so is the verifier once the setting is on.
+        $this->setUser($holder);
+        $this->assertStringContainsString($link, $render());
+        $this->setUser($this->getDataGenerator()->create_user());
+        set_config('verifierdownload', '1', 'tool_certificate');
+        $this->assertStringContainsString($link, $render());
+    }
 }

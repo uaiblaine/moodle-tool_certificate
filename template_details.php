@@ -29,15 +29,13 @@ $templateid = required_param('id', PARAM_INT);
 
 $pageurl = $url = new moodle_url('/admin/tool/certificate/template_details.php', ['id' => $templateid]);
 $PAGE->set_url($pageurl);
-$template = \tool_certificate\template::instance($templateid);
+// The details form saves only for who manages the template, and the page shows it only to them; a missing template
+// is refused as one the user does not manage.
+$template = \tool_certificate\template::require_manageable($templateid);
 if ($coursecontext = $template->get_context()->get_course_context(false)) {
     require_login($coursecontext->instanceid);
 } else {
     admin_externalpage_setup('tool_certificate/managetemplates', '', null, $pageurl, ['nosearch' => true]);
-}
-
-if (!$template->can_view_issues()) {
-    throw new moodle_exception('issueormangenotallowed', 'tool_certificate');
 }
 
 $heading = $title = $template->get_formatted_name();

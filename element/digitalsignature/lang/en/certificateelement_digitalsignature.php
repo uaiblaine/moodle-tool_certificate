@@ -29,6 +29,7 @@ $string['height_help'] = 'Height of the element in mm. The value can be automati
 $string['pluginname'] = 'Digital signature';
 $string['privacy:metadata'] = 'The Digital signature plugin does not store any personal data.';
 $string['signaturecontactinfo'] = 'Signature contact info';
+$string['signaturecurrent'] = 'Stored digital signature file';
 $string['signaturelocation'] = 'Signature location';
 $string['signaturename'] = 'Signature name';
 $string['signaturepassword'] = 'Signature password';
@@ -41,5 +42,6 @@ $string['signaturepassword_help'] = 'The passphrase of the private key in the di
 
 A key without a passphrase needs nothing here. To remove a stored passphrase, delete the element and add it again.';
 $string['signaturereason'] = 'Signature reason';
+$string['signatureremove'] = 'Remove the stored digital signature file';
 $string['width'] = 'Width';
 $string['width_help'] = 'Width of the element in mm. The value can be automatically calculated for uploaded/shared images if set to 0, otherwise it must be specified';

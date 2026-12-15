@@ -62,9 +62,11 @@ function tool_certificate_pluginfile($course, $cm, $context, $filearea, $args, $
     // An element's own files. Never 'elementaux': the digital signature element keeps there the signing certificate
     // with its private key, which only the PDF reads; its edit form shows the file from the user's draft area.
     if ($filearea === 'element') {
-        $elementid = array_shift($args);
-        $template = \tool_certificate\template::find_by_element_id($elementid);
-        $template->require_can_manage();
+        $elementid = (int) array_shift($args);
+        $template = \tool_certificate\template::find_by_element_id_or_null($elementid);
+        if (!$template || !$template->can_manage()) {
+            return false;
+        }
 
         $filename = array_pop($args);
         if (!$args) {
@@ -85,9 +87,10 @@ function tool_certificate_pluginfile($course, $cm, $context, $filearea, $args, $
         $filename = array_pop($args); // File name is actually the certificate code.
         $code = pathinfo($filename, PATHINFO_FILENAME);
 
-        $issue = $DB->get_record('tool_certificate_issues', ['code' => $code], '*', MUST_EXIST);
-        $template = \tool_certificate\template::instance($issue->templateid);
-        if (!permission::can_view_issue($template, $issue) && !permission::can_verify()) {
+        // A code that names no issue is answered as one the reader may not download, so nothing tells which exist.
+        $issue = $DB->get_record('tool_certificate_issues', ['code' => $code]);
+        $template = $issue ? \tool_certificate\template::instance($issue->templateid) : null;
+        if (!$template || !permission::can_download_issue($template, $issue)) {
             return false;
         }
 
@@ -139,16 +142,15 @@ function tool_certificate_inplace_editable($itemtype, $itemid, $newvalue) {
 
     if ($itemtype === 'elementname') {
         // Validate access.
+        \tool_certificate\template::require_manageable(0, (int) $itemid);
         $element = \tool_certificate\element::instance($itemid);
-        $element->get_template()->require_can_manage();
         $element->save((object)['name' => $newvalue]);
         return $element->get_inplace_editable();
     }
 
     if ($itemtype === 'templatename') {
         // Validate access.
-        $template = \tool_certificate\template::instance($itemid);
-        $template->require_can_manage();
+        $template = \tool_certificate\template::require_manageable((int) $itemid);
         $template->save((object)['name' => $newvalue]);
         return $template->get_editable_name();
     }

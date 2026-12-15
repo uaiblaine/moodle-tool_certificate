@@ -31,12 +31,13 @@
     * courseurl The URL of the course
     * coursefullname The full name of the course
     * certificatename The name of the certificate
+    * viewurl The URL of the certificate's file, empty when the reader may not download it
 
     Example context (json):
     {
         "expired": false,
         "table": "<table></table>",
-        "viewurl": ""
+        "viewurl": "https://example.com/admin/tool/certificate/view.php?code=0123456789AB"
     }
 }}
 <div class="alert alert-block fade in alert-{{#expired}}danger{{/expired}}{{^expired}}success{{/expired}} mb-2" role="alert">
@@ -44,4 +45,6 @@
     {{^expired}}<p class="m-0 alert-success">{{#str}}validcertificate, tool_certificate{{/str}}{{/expired}}</p>
 </div>
 {{{table}}}
+{{#viewurl}}
 <a class="btn btn-sm btn-secondary" href="{{viewurl}}" target="_blank">{{#str}}viewcertificate, tool_certificate{{/str}}</a>
+{{/viewurl}}

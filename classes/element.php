@@ -314,16 +314,16 @@ abstract class element {
         $el->persistent->save();
         $newid = $el->get_id();
 
-        // Duplicate files.
+        // Duplicate files, straight from area to area: never through the user's draft area, where draftfile.php would
+        // serve them ('elementaux' holds the digital signature's private key).
         $contextid = $this->get_template()->get_context()->id;
         $newcontextid = $page->get_template()->get_context()->id;
-        $drafitemid = 0;
-        get_file_storage();
-        file_prepare_draft_area($drafitemid, $contextid, 'tool_certificate', 'element', $id);
-        file_save_draft_area_files($drafitemid, $newcontextid, 'tool_certificate', 'element', $newid);
-        $drafitemid = 0;
-        file_prepare_draft_area($drafitemid, $contextid, 'tool_certificate', 'elementaux', $id);
-        file_save_draft_area_files($drafitemid, $newcontextid, 'tool_certificate', 'elementaux', $newid);
+        $fs = get_file_storage();
+        foreach (['element', 'elementaux'] as $filearea) {
+            foreach ($fs->get_area_files($contextid, 'tool_certificate', $filearea, $id, 'id', false) as $file) {
+                $fs->create_file_from_storedfile(['contextid' => $newcontextid, 'itemid' => $newid], $file);
+            }
+        }
 
         return $el;
     }

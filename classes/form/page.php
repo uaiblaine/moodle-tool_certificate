@@ -55,10 +55,12 @@ class page extends dynamic_form {
      */
     protected function get_page(): \tool_certificate\page {
         if ($this->page === null) {
+            // A page or template that does not exist is refused as one the user does not manage.
             if (!empty($this->_ajaxformdata['id'])) {
+                template::require_manageable_for_page((int)$this->_ajaxformdata['id']);
                 $this->page = \tool_certificate\page::instance((int)$this->_ajaxformdata['id']);
             } else {
-                $template = template::instance($this->_ajaxformdata['templateid']);
+                $template = template::require_manageable((int)($this->_ajaxformdata['templateid'] ?? 0));
                 $this->page = $template->new_page();
             }
         }

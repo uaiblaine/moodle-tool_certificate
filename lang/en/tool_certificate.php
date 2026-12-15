@@ -210,6 +210,15 @@ $string['uploadimage'] = 'Upload image';
 $string['valid'] = 'Valid';
 $string['validcertificate'] = 'This certificate is valid';
 $string['verified'] = 'Verified';
+$string['verifierdownload'] = 'Verifiers download the certificate';
+$string['verifierdownload_desc'] = 'Whether a person who verifies a certificate by its code may also open its PDF.
+
+* Checked, whoever may verify certificates opens the PDF from the verification result and from a link to the certificate.
+* Unchecked, they see the verification result only: the name, the certificate, its dates and its status. The PDF stays with its holder and with the staff who may view the certificate.
+
+**Example:** a site whose guests verify codes unchecks this, so a code printed on a CV confirms the certificate without handing out the document and everything printed on it.
+
+Who may verify at all is decided by the capability "Verify any certificate".';
 $string['verify'] = 'Verify';
 $string['verifycertificates'] = 'Verify certificates';
 $string['verifynotallowed'] = 'You are not allowed to verify certificates.';

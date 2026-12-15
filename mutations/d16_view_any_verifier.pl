@@ -1,0 +1,1 @@
+s/if \(\$template && \\tool_certificate\\permission::can_download_issue\(\$template, \$issue\)\) \{/if (\$template && (\\tool_certificate\\permission::can_download_issue(\$template, \$issue) || \\tool_certificate\\permission::can_verify())) {/;

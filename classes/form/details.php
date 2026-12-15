@@ -46,11 +46,12 @@ class details extends dynamic_form {
     protected function get_template(): template {
         $id = $this->optional_param('id', 0, PARAM_INT);
         if ($this->template === null) {
-            $obj = null;
-            if (!$id) {
-                $obj = (object)['contextid' => $this->get_new_template_context()->id];
+            if ($id) {
+                // A template that does not exist is refused as one the user does not manage.
+                $this->template = template::require_manageable($id);
+            } else {
+                $this->template = template::instance(0, (object)['contextid' => $this->get_new_template_context()->id]);
             }
-            $this->template = template::instance($id, $obj);
         }
         return $this->template;
     }

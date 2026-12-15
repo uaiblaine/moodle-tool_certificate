@@ -214,6 +214,15 @@ $string['uploadimage'] = 'Enviar imagem';
 $string['valid'] = 'Válido';
 $string['validcertificate'] = 'Esse certificado é válido';
 $string['verified'] = 'Verificado';
+$string['verifierdownload'] = 'Verificadores baixam o certificado';
+$string['verifierdownload_desc'] = 'Define se quem verifica um certificado pelo código também pode abrir o PDF dele.
+
+* Marcado, quem pode verificar certificados abre o PDF a partir do resultado da verificação e de um link para o certificado.
+* Desmarcado, essa pessoa vê apenas o resultado da verificação: o nome, o certificado, as datas e a situação. O PDF fica com o titular e com a equipe que pode ver o certificado.
+
+**Exemplo:** um site em que visitantes verificam códigos desmarca esta opção, para que um código impresso em um currículo confirme o certificado sem entregar o documento e tudo o que nele está impresso.
+
+Quem pode verificar é definido pela permissão "Verificar quaisquer certificados".';
 $string['verify'] = 'Verificar';
 $string['verifycertificates'] = 'Verificar certificados';
 $string['verifynotallowed'] = 'Você não tem permissão para verificar certificados.';

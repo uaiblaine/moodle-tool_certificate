@@ -317,4 +317,71 @@ final class lib_test extends advanced_testcase {
             $image->get_contenthash()
         ));
     }
+
+    /**
+     * An issue, its stored PDF and the URL arguments pluginfile.php hands the callback for it.
+     *
+     * @param \stdClass $holder the holder
+     * @return array the template, the issue, the URL arguments and the file's content hash
+     */
+    protected function issue_with_file(\stdClass $holder): array {
+        $template = $this->get_certificate_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $this->get_certificate_generator()->create_page($template);
+        $issue = $this->get_certificate_generator()->issue($template, $holder);
+        $file = $template->get_issue_file($issue);
+        return [$template, $issue, [$file->get_timemodified(), $issue->code . '.pdf'], $file->get_contenthash()];
+    }
+
+    /**
+     * A code that names no issue gets the answer of an issue the reader may not open: nothing is sent, and nothing
+     * tells which codes exist.
+     */
+    public function test_a_missing_code_answers_as_a_refused_one(): void {
+        global $DB;
+        $holder = $this->getDataGenerator()->create_user();
+        [, $issue, $args, $hash] = $this->issue_with_file($holder);
+        $userrole = (int) $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('tool/certificate:verify', CAP_PROHIBIT, $userrole, \context_system::instance(), true);
+        $system = \context_system::instance();
+
+        $this->setUser($this->getDataGenerator()->create_user());
+        $this->assertFalse(permission::can_verify());
+        $this->assertFalse($this->reaches_send($system, 'issues', $args, $hash));
+        $this->assertFalse($this->reaches_send($system, 'issues', [$args[0], 'NOSUCHCODE01.pdf'], $hash));
+
+        // Control: the holder is sent their certificate through the same URL.
+        $this->setUser($holder);
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+        $this->assertTrue($DB->record_exists('tool_certificate_issues', ['id' => $issue->id]));
+    }
+
+    /**
+     * With "Verifiers download the certificate" off, a verifier who is neither the holder nor staff is not sent the
+     * PDF; the holder and who views every certificate still are, and the setting on sends it to the verifier again.
+     */
+    public function test_verifiers_download_only_when_the_site_allows_it(): void {
+        $holder = $this->getDataGenerator()->create_user();
+        [, , $args, $hash] = $this->issue_with_file($holder);
+        $system = \context_system::instance();
+        $verifier = $this->getDataGenerator()->create_user();
+        $staff = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $staff->id, $system->id);
+        set_config('verifierdownload', '0', 'tool_certificate');
+
+        $this->setUser($verifier);
+        // The convenient fact: a signed-in user verifies by default.
+        $this->assertTrue(permission::can_verify());
+        $this->assertFalse($this->reaches_send($system, 'issues', $args, $hash));
+        $this->setUser($holder);
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+        $this->setUser($staff);
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+
+        // Control: the setting on, as on a site that never changed it, sends the PDF to the verifier.
+        set_config('verifierdownload', '1', 'tool_certificate');
+        $this->setUser($verifier);
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+        unset_config('verifierdownload', 'tool_certificate');
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+    }
 }

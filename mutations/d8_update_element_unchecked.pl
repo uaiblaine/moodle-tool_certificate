@@ -1,0 +1,1 @@
+s/\$template = template::require_manageable\(0, \$params\['id'\]\);\n        if \(isset\(\$params\['sequence'\]\)\) \{/\$template = template::find_by_element_id(\$params['id']);\n        if (isset(\$params['sequence'])) {/;
