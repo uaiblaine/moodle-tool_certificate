@@ -747,19 +747,21 @@ class element_helper {
     }
 
     /**
-     * Returns a date in one of the formats of {@see self::get_date_formats()}.
+     * Returns a date in one of the formats of {@see self::get_date_formats()}, in the site's time zone: a
+     * certificate reads the same whoever generates its file, the learner, a teacher or cron.
      *
      * @param int $date the timestamp
      * @param string $dateformat the format name; any other value prints `strftimedate`
      * @return string
      */
     public static function format_date(int $date, string $dateformat): string {
+        $timezone = \core_date::get_server_timezone();
         if ($dateformat == 'strftimedatefullshortwleadingzero') {
-            $certificatedate = userdate($date, get_string('strftimedatefullshort', 'langconfig'), 99, false);
+            $certificatedate = userdate($date, get_string('strftimedatefullshort', 'langconfig'), $timezone, false);
         } else if (get_string_manager()->string_exists($dateformat, 'langconfig')) {
-            $certificatedate = userdate($date, get_string($dateformat, 'langconfig'));
+            $certificatedate = userdate($date, get_string($dateformat, 'langconfig'), $timezone);
         } else {
-            $certificatedate = userdate($date, get_string('strftimedate', 'langconfig'));
+            $certificatedate = userdate($date, get_string('strftimedate', 'langconfig'), $timezone);
         }
         return $certificatedate;
     }

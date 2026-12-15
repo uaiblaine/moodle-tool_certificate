@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+### Fixed
+- The dates of the date element and of the date variables are written in the site's time zone; they were in the time
+  zone of whoever or whatever generated the PDF, so the same certificate could show two different days
 ### Added
 - Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist; headings, list
   items and table rows of pasted text each start a line) in a box with a
