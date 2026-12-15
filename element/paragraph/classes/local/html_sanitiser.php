@@ -30,7 +30,8 @@ namespace certificateelement_paragraph\local;
  * of place and loses cells of uneven rows: see {@see self::fix_table()}. A table's sections go and its rows
  * stay: TCPDF repeats a `thead` on each page, and runs out of memory on a table that is nothing else. A cell
  * holds lines of text only: TCPDF can loop for ever on a span of rows or a list in a cell. What cannot be kept
- * becomes lines of text, so that nothing runs together.
+ * becomes lines of text, so that nothing runs together. A list is drawn as one only where there is room for it,
+ * which the printer asks with {@see self::list_depth()} before it calls {@see self::lists_to_lines()}.
  *
  * @package    certificateelement_paragraph
  * @copyright  2026 Anderson Blaine
@@ -103,8 +104,59 @@ final class html_sanitiser {
      * @return string
      */
     public static function clean(string $html, bool $sizes = true): string {
-        if (trim($html) === '') {
+        $root = self::parse($html);
+        if ($root === null) {
             return '';
+        }
+        self::clean_children($root, !$sizes);
+        // Lists before the tables, so a cell is flattened without empty items, and after, for what the tables left.
+        self::fix_lists($root);
+        self::fix_tables($root);
+        self::fix_lists($root);
+        return self::serialise($root);
+    }
+
+    /**
+     * Returns how many lists deep a text goes.
+     *
+     * @param string $html a text this class cleaned
+     * @return int 0 without lists
+     */
+    public static function list_depth(string $html): int {
+        preg_match_all('~<(/?)(?:ol|ul)\b~', $html, $matches);
+        $depth = 0;
+        $deepest = 0;
+        foreach ($matches[1] as $slash) {
+            $depth += $slash === '' ? 1 : -1;
+            $deepest = max($deepest, $depth);
+        }
+        return $deepest;
+    }
+
+    /**
+     * Writes every list of a text as lines, items with a bullet or their number, indented by their level.
+     *
+     * @param string $html a text this class cleaned
+     * @return string
+     */
+    public static function lists_to_lines(string $html): string {
+        $root = self::parse($html);
+        if ($root === null) {
+            return '';
+        }
+        self::flatten_blocks($root, './/li|.//ol|.//ul');
+        return self::serialise($root);
+    }
+
+    /**
+     * Reads HTML into a `div` that holds it.
+     *
+     * @param string $html the HTML
+     * @return \DOMElement|null null when there is nothing in it
+     */
+    private static function parse(string $html): ?\DOMElement {
+        if (trim($html) === '') {
+            return null;
         }
         $document = new \DOMDocument('1.0', 'UTF-8');
         $previous = libxml_use_internal_errors(true);
@@ -115,28 +167,26 @@ final class html_sanitiser {
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
 
-        $root = null;
         foreach ($document->childNodes as $node) {
             if ($node instanceof \DOMElement) {
-                $root = $node;
-                break;
+                return $node;
             }
         }
-        if ($root === null) {
-            return '';
-        }
-        self::clean_children($root, !$sizes);
-        // Lists before the tables, so a cell is flattened without empty items, and after, for what the tables left.
-        self::fix_lists($root);
-        self::fix_tables($root);
-        self::fix_lists($root);
-        self::fill_cells($root);
+        return null;
+    }
 
-        $clean = '';
+    /**
+     * Returns what a parsed `div` holds as HTML.
+     *
+     * @param \DOMElement $root the element {@see self::parse()} returned
+     * @return string
+     */
+    private static function serialise(\DOMElement $root): string {
+        $html = '';
         foreach ($root->childNodes as $node) {
-            $clean .= $document->saveHTML($node);
+            $html .= $root->ownerDocument->saveHTML($node);
         }
-        return $clean;
+        return $html;
     }
 
     /**
@@ -278,7 +328,7 @@ final class html_sanitiser {
         }
         foreach (['td', 'th'] as $tag) {
             foreach ($root->getElementsByTagName($tag) as $cell) {
-                self::flatten_cell($cell);
+                self::flatten_blocks($cell, './/div|.//li|.//ol|.//p|.//ul');
             }
         }
     }
@@ -405,33 +455,38 @@ final class html_sanitiser {
     }
 
     /**
-     * Reduces a cell to lines: a list's items and a cell's blocks each start one, items with a bullet or their
-     * number. A block's alignment goes to the cell, its other styles stay on its text.
+     * Reduces blocks to lines: a list's items and each block start one, items with a bullet or their number,
+     * indented by their level. A block's alignment goes to the container, its other styles stay on its text.
      *
-     * @param \DOMElement $cell the cell
+     * @param \DOMElement $container a cell, or the whole text
+     * @param string $blocks which of its descendants become lines, as XPath
      */
-    private static function flatten_cell(\DOMElement $cell): void {
-        $document = $cell->ownerDocument;
-        $found = (new \DOMXPath($document))->query('.//div|.//li|.//ol|.//p|.//ul', $cell);
-        // The inner and the later ones first, so the items before an item are still there to be counted.
-        foreach (array_reverse(iterator_to_array($found)) as $block) {
+    private static function flatten_blocks(\DOMElement $container, string $blocks): void {
+        $document = $container->ownerDocument;
+        $xpath = new \DOMXPath($document);
+        // The markers first, while every item still has its list: one pass over each list numbers it.
+        foreach ($xpath->query('.//ol|.//ul', $container) as $list) {
+            $depth = 0;
+            for ($node = $list->parentNode; $node !== null && !$node->isSameNode($container); $node = $node->parentNode) {
+                $depth += ($node->nodeName === 'ol' || $node->nodeName === 'ul') ? 1 : 0;
+            }
+            foreach (self::child_elements($list, ['li']) as $index => $item) {
+                $marker = $list->nodeName === 'ol' ? ($index + 1) . '. ' : "\u{2022} ";
+                $indent = str_repeat("\u{00a0}", 4 * $depth);
+                $item->insertBefore($document->createTextNode($indent . $marker), $item->firstChild);
+            }
+        }
+        // The inner and the later ones first.
+        foreach (array_reverse(iterator_to_array($xpath->query($blocks, $container))) as $block) {
             if ($block->nodeName === 'ol' || $block->nodeName === 'ul') {
                 self::break_after($block);
                 self::unwrap($block);
                 continue;
             }
-            $marker = '';
-            if ($block->nodeName === 'li') {
-                $number = 1;
-                for ($node = $block->previousSibling; $node !== null; $node = $node->previousSibling) {
-                    $number += $node->nodeName === 'li' ? 1 : 0;
-                }
-                $marker = $block->parentNode->nodeName === 'ol' ? $number . '. ' : "\u{2022} ";
-            }
             $style = $block->getAttribute('style');
             if (preg_match('/text-align: [a-z]+;/i', $style, $matches)) {
-                if (!str_contains($cell->getAttribute('style'), 'text-align:')) {
-                    $cell->setAttribute('style', trim($matches[0] . ' ' . $cell->getAttribute('style')));
+                if (!str_contains($container->getAttribute('style'), 'text-align:')) {
+                    $container->setAttribute('style', trim($matches[0] . ' ' . $container->getAttribute('style')));
                 }
                 $style = trim(str_replace($matches[0], '', $style));
             }
@@ -443,18 +498,15 @@ final class html_sanitiser {
                 }
                 $block->appendChild($span);
             }
-            if ($marker !== '') {
-                $block->insertBefore($document->createTextNode($marker), $block->firstChild);
-            }
             $block->insertBefore($document->createElement('br'), $block->firstChild);
             self::break_after($block);
             self::unwrap($block);
         }
-        self::drop_leading_break($cell);
+        self::drop_leading_break($container);
     }
 
     /**
-     * Ends a block of a cell with a line break when something follows it on the same line.
+     * Ends a block that becomes a line with a line break when something follows it on the same line.
      *
      * @param \DOMElement $block the block
      */
@@ -505,7 +557,7 @@ final class html_sanitiser {
     /**
      * Removes empty items, and turns lists without items and items without a list into text.
      *
-     * An item with nothing in it would be written without its closing tag, on which TCPDF raises errors.
+     * An item with nothing in it would print as empty lines.
      *
      * @param \DOMElement $root the cleaned HTML
      */
@@ -532,21 +584,6 @@ final class html_sanitiser {
             }
             if ($holds === 0 && trim($element->textContent) === '') {
                 $element->parentNode->removeChild($element);
-            }
-        }
-    }
-
-    /**
-     * Gives an empty cell a space, so it is written with its closing tag.
-     *
-     * @param \DOMElement $root the cleaned HTML
-     */
-    private static function fill_cells(\DOMElement $root): void {
-        foreach (['td', 'th'] as $tag) {
-            foreach ($root->getElementsByTagName($tag) as $cell) {
-                if (!$cell->hasChildNodes()) {
-                    $cell->appendChild($root->ownerDocument->createTextNode("\u{00a0}"));
-                }
             }
         }
     }

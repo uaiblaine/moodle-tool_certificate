@@ -105,6 +105,36 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A real PDF that fails after a few pages, so a text TCPDF would add pages for without end fails a test
+     * instead of taking the memory of the whole run.
+     *
+     * @return \pdf
+     */
+    protected function guarded_pdf(): \pdf {
+        $pdf = new class extends \pdf {
+            /**
+             * Refuses a sixth page.
+             *
+             * @param string $orientation the orientation
+             * @param mixed $format the format
+             * @param bool $tocpage whether it is a table of contents
+             * @return void
+             */
+            public function startPage($orientation = '', $format = '', $tocpage = false) {
+                if ($this->page >= 5) {
+                    throw new \RuntimeException('Pages without end.');
+                }
+                parent::startPage($orientation, $format, $tocpage);
+            }
+        };
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetAutoPageBreak(true, 0);
+        $pdf->AddPage('L', [297, 210]);
+        return $pdf;
+    }
+
+    /**
      * A real PDF on a landscape A4 page, with the line height and paddings the element prints with.
      *
      * @return \pdf
@@ -301,6 +331,44 @@ final class element_test extends advanced_testcase {
             '<ul><li>Preview topic</li></ul>',
             $element->get_html($learner, null, true)
         );
+    }
+
+    /**
+     * A list that leaves TCPDF no room prints, and measures, as lines: drawn as a list it would add pages until
+     * the memory runs out.
+     */
+    public function test_a_list_without_room_prints_as_lines(): void {
+        global $USER;
+        $this->setAdminUser();
+        $element = $this->create_paragraph(['text' => '<ol><li>abc</li></ol>', 'width' => 10]);
+
+        $pdf = $this->guarded_pdf();
+        $layout = $element->get_layout($pdf, '<ol><li>abc</li></ol>', 'freeserif', '');
+        $this->assertLessThan(40, $layout['height']);
+
+        $pdf = $this->guarded_pdf();
+        $element->render($pdf, true, $USER, null);
+        $this->assertSame(1, $pdf->getNumPages());
+    }
+
+    /**
+     * Lists are drawn as lists where the box is two indents wider than they are deep.
+     */
+    public function test_lists_are_drawn_where_there_is_room(): void {
+        $method = new \ReflectionMethod(element::class, 'fit_lists');
+        $pdf = $this->real_pdf();
+        $pdf->setFont('freesans', '', 12);
+        $room = 3 * $pdf->GetStringWidth('000000');
+        $list = fn(int $depth): string => str_repeat('<ul><li>a', $depth) . str_repeat('</li></ul>', $depth);
+
+        $this->assertSame($list(1), $method->invoke(null, $pdf, $list(1), $room));
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room - 1));
+        // Each level takes one more indent.
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(2), $room));
+        $this->assertSame($list(2), $method->invoke(null, $pdf, $list(2), 4 * $pdf->GetStringWidth('000000')));
+        // A bigger font takes more room.
+        $pdf->setFont('freesans', '', 24);
+        $this->assertStringNotContainsString('<ul>', $method->invoke(null, $pdf, $list(1), $room));
     }
 
     /**

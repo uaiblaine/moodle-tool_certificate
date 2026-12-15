@@ -1,1 +1,1 @@
-s/\$element->parentNode->removeChild\(\$element\);/\/\/ kept./;
+s/if \(\$holds === 0 && trim\(\$element->textContent\) === ''\) \{/if (false) {/;

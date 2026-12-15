@@ -132,9 +132,9 @@ final class html_sanitiser_test extends advanced_testcase {
                 '<ul><li></li><li><img src="x.png"></li><li>b</li></ul><ol><li><ul><li></li></ul></li></ol>end',
                 '<ul><li>b</li></ul>end',
             ],
-            'an empty cell holds a space' => [
+            'an emptied cell keeps its closing tag' => [
                 '<table><tr><td><ul><li></li></ul></td></tr></table>',
-                "<table cellpadding=\"2\"><tr><td>\u{00a0}</td></tr></table>",
+                "<table cellpadding=\"2\"><tr><td></td></tr></table>",
             ],
             'a table with too many cells becomes lines' => [
                 '<table><tr><td colspan="20">a</td></tr>' . str_repeat('<tr><td>b</td></tr>', 50) . '</table>',
@@ -195,6 +195,21 @@ final class html_sanitiser_test extends advanced_testcase {
     #[\PHPUnit\Framework\Attributes\DataProvider('clean_provider')]
     public function test_clean(string $html, string $expected): void {
         $this->assertSame($expected, html_sanitiser::clean($html));
+    }
+
+    /**
+     * Lists written as lines keep their bullets, numbers and levels, and nothing else changes.
+     */
+    public function test_lists_to_lines(): void {
+        $html = html_sanitiser::clean('<p>Intro</p><ol><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ol><p>End</p>');
+        $this->assertSame(2, html_sanitiser::list_depth($html));
+        $this->assertSame(
+            "<p>Intro</p><br>1. a<br>\u{00a0}\u{00a0}\u{00a0}\u{00a0}\u{2022} b<br>"
+                . "\u{00a0}\u{00a0}\u{00a0}\u{00a0}\u{2022} c<br>2. d<br><p>End</p>",
+            html_sanitiser::lists_to_lines($html)
+        );
+        $this->assertSame(0, html_sanitiser::list_depth('<p>no list</p>'));
+        $this->assertSame(1, html_sanitiser::list_depth('<ul><li>a</li></ul><ol><li>b</li></ol>'));
     }
 
     /**

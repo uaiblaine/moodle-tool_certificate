@@ -1,1 +1,1 @@
-s/self::flatten_cell\(\$cell\);/\/\/ kept./;
+s/self::flatten_blocks\(\$cell, [^;]*;/\/\/ kept./;

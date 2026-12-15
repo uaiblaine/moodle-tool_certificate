@@ -6,12 +6,12 @@
   zone of whoever or whatever generated the PDF, so the same certificate could show two different days
 ### Added
 - Paragraph element (`certificateelement_paragraph`): a formatted text (a small HTML allowlist with lists and
-  tables; a table has a grid when it has a border, its cells keep column spans and widths in percent, and headings each
-  start a line) in a box with a
-  width and a height, with variables such as `{{user:fullname}}` or `{{issue:date|strftimedatefullshort}}` for the
-  values the other elements print. Each value is the issued user's, whoever or whatever generates the PDF (a filter
-  such as FilterCodes reads the person generating it, the administrator on cron). A text that does not fit shrinks its
-  font or overflows, by the element's setting
+  tables; a table has a grid when it has a border, its cells keep column spans and widths in percent, a list with no
+  room in the box prints as lines, and headings each start a line) in a box with a width and a height, with
+  variables such as `{{user:fullname}}` or `{{issue:date|strftimedatefullshort}}` for the values the other elements
+  print. Each value is the issued user's, whoever or whatever generates the PDF (a filter such as FilterCodes reads
+  the person generating it, the administrator on cron). A text that does not fit shrinks its font or overflows, by
+  the element's setting
 - Hook `\tool_certificate\hook\collect_variables`: any plugin can declare certificate variables. The user field, legal
   name, date, code and dynamic fields elements declare theirs with the code they print with, so each variable keeps its
   element's rule (user fields read at generation, issue and stored fields as issued). A text-area certificate field, such as a
