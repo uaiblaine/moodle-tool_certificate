@@ -98,6 +98,8 @@ class element extends \certificateelement_image\element {
             return $errors;
         });
 
+        // The signing certificate holds a private key: the file manager is only for a replacement, and starts empty
+        // (see prepare_data_for_form()); the stored file is named beside it, and kept unless replaced or removed.
         $mform->addElement(
             'filemanager',
             'signature',
@@ -105,6 +107,22 @@ class element extends \certificateelement_image\element {
             '',
             $this->signaturefilemanageroptions
         );
+        $stored = $this->get_id() ? $this->get_signature_file() : null;
+        if ($stored) {
+            $mform->addElement(
+                'static',
+                'signaturecurrent',
+                get_string('signaturecurrent', 'certificateelement_digitalsignature'),
+                s($stored->get_filename())
+            );
+            $mform->addElement(
+                'advcheckbox',
+                'signatureremove',
+                '',
+                get_string('signatureremove', 'certificateelement_digitalsignature')
+            );
+            $mform->setType('signatureremove', PARAM_BOOL);
+        }
 
         $mform->addElement('text', 'signaturename', get_string('signaturename', 'certificateelement_digitalsignature'));
         $mform->setType('signaturename', PARAM_TEXT);
@@ -207,14 +225,26 @@ class element extends \certificateelement_image\element {
             $this->filemanageroptions
         );
 
-        file_save_draft_area_files(
-            $data->signature,
-            $this->get_template()->get_context()->id,
-            'tool_certificate',
-            'elementaux',
-            $this->get_id(),
-            $this->signaturefilemanageroptions
-        );
+        // The form never copies the stored signing certificate into the draft area, so an empty draft keeps it: only
+        // an upload replaces it, and only the removal box removes it.
+        $signaturedraft = (int) ($data->signature ?? 0);
+        if ($signaturedraft && file_get_draft_area_info($signaturedraft)['filecount']) {
+            file_save_draft_area_files(
+                $signaturedraft,
+                $this->get_template()->get_context()->id,
+                'tool_certificate',
+                'elementaux',
+                $this->get_id(),
+                $this->signaturefilemanageroptions
+            );
+        } else if (!empty($data->signatureremove)) {
+            get_file_storage()->delete_area_files(
+                $this->get_template()->get_context()->id,
+                'tool_certificate',
+                'elementaux',
+                $this->get_id()
+            );
+        }
     }
 
     /**
@@ -234,31 +264,15 @@ class element extends \certificateelement_image\element {
             'height' => !empty($data->height) ? (int) $data->height : 0,
         ];
 
-        // Array of data we will be storing in the database.
-        $fs = get_file_storage();
-
-        if (!empty($data->fileid)) {
-            if ($file = $fs->get_file_by_id($data->fileid)) {
-                $arrtostore += [
-                    'contextid' => $file->get_contextid(),
-                    'filearea' => $file->get_filearea(),
-                    'itemid' => $file->get_itemid(),
-                    'filepath' => $file->get_filepath(),
-                    'filename' => $file->get_filename(),
-                ];
-            }
-        }
-
-        if (!empty($data->signaturefileid)) {
-            if ($signaturefile = $fs->get_file_by_id($data->signaturefileid)) {
-                $arrtostore += [
-                    'signaturecontextid' => $signaturefile->get_contextid(),
-                    'signaturefilearea' => $signaturefile->get_filearea(),
-                    'signatureitemid' => $signaturefile->get_itemid(),
-                    'signaturefilepath' => $signaturefile->get_filepath(),
-                    'signaturefilename' => $signaturefile->get_filename(),
-                ];
-            }
+        // A shared image only; the signing certificate is the element's own upload, never a file named by id.
+        if (!empty($data->fileid) && ($file = element_helper::get_shared_image((int) $data->fileid))) {
+            $arrtostore += [
+                'contextid' => $file->get_contextid(),
+                'filearea' => $file->get_filearea(),
+                'itemid' => $file->get_itemid(),
+                'filepath' => $file->get_filepath(),
+                'filename' => $file->get_filename(),
+            ];
         }
 
         $password = $this->get_signature_password_to_store((string) ($data->signaturepassword ?? ''));
@@ -375,20 +389,8 @@ class element extends \certificateelement_image\element {
             }
         }
 
-        if ($this->get_id()) {
-            // Load signature file.
-            $draftitemid = file_get_submitted_draft_itemid('signature');
-            $context = $this->get_template()->get_context();
-            file_prepare_draft_area(
-                $draftitemid,
-                $context->id,
-                'tool_certificate',
-                'elementaux',
-                $this->get_id(),
-                $this->signaturefilemanageroptions
-            );
-            $record->signature = $draftitemid;
-        }
+        // Never the signing certificate either: copied into the editor's draft area, draftfile.php would serve its
+        // private key. The file manager starts empty and the form names the stored file (render_form_elements()).
         return $record;
     }
 

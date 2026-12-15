@@ -634,4 +634,32 @@ final class certificate_test extends advanced_testcase {
         $date = certificate::calculate_expirydate($datetype, $absolutedate, $duration);
         $this->assertEquals($expirydate, $date);
     }
+
+    /**
+     * The shared images are saved with the upload form's limits, whatever the draft area holds: a draft filled outside
+     * the form stores no file larger than the site allows.
+     */
+    public function test_upload_files_keeps_the_upload_form_limits(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        set_config('maxbytes', 10);
+        $draftid = file_get_unused_draft_itemid();
+        $fs = get_file_storage();
+        $record = ['contextid' => \context_user::instance($user->id)->id, 'component' => 'user', 'filearea' => 'draft',
+            'itemid' => $draftid, 'filepath' => '/'];
+        $fs->create_file_from_string($record + ['filename' => 'small.png'], 'small');
+        $fs->create_file_from_string($record + ['filename' => 'large.png'], str_repeat('x', 50));
+        // The precondition: the site's limit is below the large file, and this user does not ignore it.
+        $this->assertFalse(has_capability('moodle/course:ignorefilesizelimits', \context_system::instance()));
+
+        certificate::upload_files($draftid, \context_system::instance()->id);
+
+        $names = array_map(
+            fn(\stored_file $file): string => $file->get_filename(),
+            array_values($fs->get_area_files(\context_system::instance()->id, 'tool_certificate', 'image', 0, 'filename', false))
+        );
+        // Control: the file within the limit is saved.
+        $this->assertSame(['small.png'], $names);
+    }
 }

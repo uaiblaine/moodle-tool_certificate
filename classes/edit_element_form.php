@@ -70,9 +70,12 @@ class edit_element_form extends dynamic_form {
      */
     protected function get_element(): element {
         if ($this->element === null) {
+            // An element or page that does not exist is refused as one the user does not manage.
             if (!empty($this->_ajaxformdata['id'])) {
+                template::require_manageable(0, (int)$this->_ajaxformdata['id']);
                 $this->element = element::instance($this->_ajaxformdata['id']);
             } else {
+                template::require_manageable_for_page((int)($this->_ajaxformdata['pageid'] ?? 0));
                 $this->element = element::instance(0, (object)['pageid' => $this->_ajaxformdata['pageid'],
                     'element' => $this->_ajaxformdata['element'], ]);
             }

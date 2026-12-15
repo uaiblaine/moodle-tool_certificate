@@ -1,0 +1,1 @@
+s/\$fs->create_file_from_storedfile\(\['contextid' => \$newcontextid, 'itemid' => \$newid\], \$file\);/\$draftitemid = 0;\n                file_prepare_draft_area(\$draftitemid, \$contextid, 'tool_certificate', \$filearea, \$id);\n                file_save_draft_area_files(\$draftitemid, \$newcontextid, 'tool_certificate', \$filearea, \$newid);/;

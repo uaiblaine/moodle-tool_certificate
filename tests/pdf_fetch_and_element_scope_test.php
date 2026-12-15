@@ -40,6 +40,10 @@ require_once($CFG->libdir . '/pdflib.php');
 #[CoversClass(\certificateelement_userfield\element::class)]
 #[CoversClass(template::class)]
 final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
+    /** @var string a one-pixel PNG, as an SVG embeds it */
+    private const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADEl'
+        . 'EQVQImWNgYGAAAAAEAAGjChXjAAAAAElFTkSuQmCC';
+
     /** @var \tool_certificate_generator */
     private \tool_certificate_generator $certgenerator;
 
@@ -84,6 +88,240 @@ final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
         });
         $pdf->AddPage();
         return $pdf;
+    }
+
+    /**
+     * A real TCPDF that records every file it reads for an image or a stylesheet instead of reading it.
+     *
+     * TCPDF reads an image through Image(), from a path or a URL, and a stylesheet through getCachedFileContents(); an
+     * image written into the document reaches Image() as a string starting with `@`, which is no fetch.
+     *
+     * @return \pdf the PDF, with a public `fetched` list
+     */
+    private function fetch_recorder(): \pdf {
+        $pdf = new class extends \pdf {
+            /** @var array what TCPDF read: a path or URL, `css:` and a path or URL, or `@` for written data */
+            public array $fetched = [];
+
+            // phpcs:disable moodle.NamingConventions.ValidFunctionName.LowercaseMethod
+            /**
+             * Records the image TCPDF was about to read.
+             *
+             * Only the first argument is read; the others are TCPDF's own ({@see \TCPDF::Image()}).
+             *
+             * @param string $file the image TCPDF reads
+             * @param mixed $x
+             * @param mixed $y
+             * @param mixed $w
+             * @param mixed $h
+             * @param mixed $type
+             * @param mixed $link
+             * @param mixed $align
+             * @param mixed $resize
+             * @param mixed $dpi
+             * @param mixed $palign
+             * @param mixed $ismask
+             * @param mixed $imgmask
+             * @param mixed $border
+             * @param mixed $fitbox
+             * @param mixed $hidden
+             * @param mixed $fitonpage
+             * @param mixed $alt
+             * @param mixed $altimgs
+             * @return bool
+             */
+            public function Image(
+                $file,
+                $x = null,
+                $y = null,
+                $w = 0,
+                $h = 0,
+                $type = '',
+                $link = '',
+                $align = '',
+                $resize = false,
+                $dpi = 300,
+                $palign = '',
+                $ismask = false,
+                $imgmask = false,
+                $border = 0,
+                $fitbox = false,
+                $hidden = false,
+                $fitonpage = false,
+                $alt = false,
+                $altimgs = []
+            ) {
+                $this->fetched[] = str_starts_with((string) $file, '@') ? '@' : (string) $file;
+                return false;
+            }
+
+            /**
+             * Records the stylesheet TCPDF was about to read.
+             *
+             * @param string $file the file TCPDF reads
+             * @return string
+             */
+            protected function getCachedFileContents($file) {
+                $this->fetched[] = 'css:' . $file;
+                return '';
+            }
+            // phpcs:enable
+        };
+        $pdf->AddPage();
+        return $pdf;
+    }
+
+    /**
+     * What TCPDF reads to draw an SVG.
+     *
+     * @param string $svg the SVG document
+     * @return array the files TCPDF read
+     */
+    private function tcpdf_fetches_for_svg(string $svg): array {
+        $pdf = $this->fetch_recorder();
+        $pdf->ImageSVG('@' . $svg, 0, 0, 10, 10);
+        return $pdf->fetched;
+    }
+
+    /**
+     * What TCPDF reads to write an HTML text.
+     *
+     * @param string $html the HTML text
+     * @return array the files TCPDF read
+     */
+    private function tcpdf_fetches_for_html(string $html): array {
+        $pdf = $this->fetch_recorder();
+        $pdf->writeHTMLCell(100, 0, 0, 0, $html);
+        return $pdf->fetched;
+    }
+
+    /**
+     * A file TCPDF can read as an image.
+     *
+     * @return string its path
+     */
+    private function local_image(): string {
+        global $CFG;
+        $path = $CFG->dirroot . '/lib/tests/fixtures/gd-logo.png';
+        $this->assertFileExists($path);
+        return $path;
+    }
+
+    /**
+     * TCPDF reads an SVG element's name without its prefixes, bound or not: every spelling it reads as an image is
+     * judged, and the cleaned SVG makes the real TCPDF read no file.
+     */
+    public function test_tcpdf_reads_no_file_an_svg_names_in_any_spelling(): void {
+        $this->setAdminUser();
+        $path = $this->local_image();
+        $ns = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"';
+        $fetchers = [
+            'unbound prefix' => "<svg $ns><x:image xlink:href=\"$path\" width=\"1\" height=\"1\"/><rect width=\"1\"/></svg>",
+            'two prefixes' => "<svg $ns><a:b:image xlink:href=\"$path\" width=\"1\" height=\"1\"/><rect width=\"1\"/></svg>",
+            'bound prefix' => "<svg $ns xmlns:s=\"http://www.w3.org/2000/svg\"><s:image xlink:href=\"$path\" width=\"1\" "
+                . 'height="1"/><rect width="1"/></svg>',
+            'defined, then used' => "<svg $ns><defs><image id=\"i\" xlink:href=\"$path\" width=\"1\" height=\"1\"/></defs>"
+                . '<use xlink:href="#i"/><rect width="1"/></svg>',
+        ];
+        foreach ($fetchers as $case => $svg) {
+            // The force: the real TCPDF reads the file the raw SVG names.
+            $this->assertSame([$path], $this->tcpdf_fetches_for_svg($svg), $case);
+            $clean = element_helper::svg_without_fetches($svg);
+            $this->assertNotNull($clean, $case);
+            $this->assertSame([], $this->tcpdf_fetches_for_svg($clean), $case);
+            // Control: the drawing around the image stays.
+            $this->assertStringContainsString('<rect', $clean, $case);
+        }
+
+        // The same through the image element's own door: a stored SVG drawn on a real PDF.
+        $template = $this->certgenerator->create_template((object) ['name' => 'SVG']);
+        $pageid = $this->certgenerator->create_page($template)->get_id();
+        $element = $this->certgenerator->create_element(
+            $pageid,
+            'image',
+            ['image' => file_get_unused_draft_itemid(), 'width' => 10, 'height' => 10]
+        );
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => $template->get_context()->id,
+            'component' => 'tool_certificate',
+            'filearea' => 'element',
+            'itemid' => $element->get_id(),
+            'filepath' => '/',
+            'filename' => 'logo.svg',
+        ], $fetchers['unbound prefix']);
+        $pdf = $this->fetch_recorder();
+        element_helper::render_image($pdf, $element, $file, [], 10, 10);
+        $this->assertSame([], $pdf->fetched);
+    }
+
+    /**
+     * An image is kept only when what it embeds is a PNG, JPEG or GIF by its content, as TCPDF tells the type of what
+     * it decodes; an SVG declared as a PNG goes.
+     */
+    public function test_an_svg_keeps_only_images_whose_content_is_a_bitmap(): void {
+        $ns = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"';
+        $inner = '<svg xmlns="http://www.w3.org/2000/svg"><image href="http://internal.invalid/x.png"/></svg>';
+        $disguised = 'data:image/png;base64,' . base64_encode($inner);
+        $svg = "<svg $ns><image xlink:href=\"$disguised\" width=\"1\" height=\"1\"/>"
+            . '<image xlink:href="' . self::PNG . '" width="1" height="1"/></svg>';
+
+        $clean = (string) element_helper::svg_without_fetches($svg);
+
+        $this->assertStringNotContainsString($disguised, $clean);
+        // Control in the same document: the real PNG stays, and the real TCPDF draws it from the document itself.
+        $this->assertStringContainsString(self::PNG, $clean);
+        $this->assertSame(['@'], $this->tcpdf_fetches_for_svg($clean));
+    }
+
+    /**
+     * An SVG with a document type is not drawn: its entities are expanded by TCPDF's parser, which the cleaner would
+     * not have read.
+     */
+    public function test_an_svg_with_a_document_type_is_not_drawn(): void {
+        $body = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>&t;</text><rect width="1"/></svg>';
+        $this->assertNull(element_helper::svg_without_fetches('<!DOCTYPE svg [<!ENTITY t "text">]>' . $body));
+        $public = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">';
+        $this->assertNull(element_helper::svg_without_fetches($public . str_replace('&t;', 't', $body)));
+        // Control: the same drawing without a document type is drawn.
+        $this->assertStringContainsString('<rect', (string) element_helper::svg_without_fetches(str_replace('&t;', 't', $body)));
+    }
+
+    /**
+     * Pins of what the real TCPDF does not read: an element whose name differs in case, an SVG filter's image, a `use`
+     * that names another file, a processing instruction; and an HTML tag with a space after its `<`. The cleaners leave
+     * these as they are.
+     */
+    public function test_tcpdf_reads_no_file_for_spellings_it_does_not_read_as_a_fetch(): void {
+        $path = $this->local_image();
+        $ns = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"';
+        $svgs = [
+            "<svg $ns><IMAGE xlink:href=\"$path\" width=\"1\" height=\"1\"/></svg>",
+            "<svg $ns><Image xlink:href=\"$path\" width=\"1\" height=\"1\"/></svg>",
+            "<svg $ns><filter id=\"f\"><feImage xlink:href=\"$path\"/></filter><rect filter=\"url(#f)\" width=\"1\"/></svg>",
+            "<svg $ns><use xlink:href=\"$path#i\"/></svg>",
+            "<?xml-stylesheet href=\"$path\"?><svg $ns><rect width=\"1\"/></svg>",
+        ];
+        foreach ($svgs as $svg) {
+            $this->assertSame([], $this->tcpdf_fetches_for_svg($svg), $svg);
+        }
+        $html = [
+            "a < img src=\"$path\" width=\"5\" height=\"5\"> b",
+            "a <\nimg src=\"$path\"> b",
+            "a </ img src=\"$path\"> b",
+            "< link type=\"text/css\" href=\"$path\"> b",
+            "<\tlink type=\"text/css\" href=\"$path\"> b",
+        ];
+        foreach ($html as $text) {
+            $this->assertSame([], $this->tcpdf_fetches_for_html($text), $text);
+            $this->assertSame([], $this->tcpdf_fetches_for_html(element_helper::without_fetches($text)), $text);
+        }
+        // Control: the real TCPDF reads the file of the spellings it does read, and the cleaners remove them.
+        $image = "<svg $ns><image xlink:href=\"$path\" width=\"1\" height=\"1\"/></svg>";
+        $this->assertSame([$path], $this->tcpdf_fetches_for_svg($image));
+        $this->assertSame([], $this->tcpdf_fetches_for_svg((string) element_helper::svg_without_fetches($image)));
+        $this->assertSame([$path], $this->tcpdf_fetches_for_html("a <img src=\"$path\" width=\"5\" height=\"5\"> b"));
+        $this->assertSame(['css:' . $path], $this->tcpdf_fetches_for_html("<link type=\"text/css\" href=\"$path\"> b"));
+        $this->assertSame([], $this->tcpdf_fetches_for_html(element_helper::without_fetches("a <img src=\"$path\"> b")));
     }
 
     /**
@@ -133,7 +371,7 @@ final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
      * An SVG keeps only the images written into the file as PNG, JPEG or GIF, and one that is not XML is not drawn.
      */
     public function test_an_svg_draws_no_image_tcpdf_would_fetch(): void {
-        $png = 'data:image/png;base64,' . base64_encode('png');
+        $png = self::PNG;
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
             . '<image xlink:href="http://169.254.169.254/x.png" width="1" height="1"/>'
             . '<image xlink:href="/etc/passwd" width="1" height="1"/>'
@@ -195,6 +433,62 @@ final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
         $svgs = [];
         element_helper::render_image($this->recording_pdf($written, $svgs), $element, $broken, [], 10, 10);
         $this->assertSame([], $svgs);
+    }
+
+    /**
+     * What an image file is drawn as follows from its bytes, never from the name core derived its type from: SVG
+     * bytes named `.png` take the cleaned SVG path, raster bytes named `.svg` are drawn as a raster, and bytes that
+     * are neither are not drawn.
+     */
+    public function test_an_image_is_drawn_by_its_content_and_not_by_its_name(): void {
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Disguised']);
+        $pageid = $this->certgenerator->create_page($template)->get_id();
+        $element = $this->certgenerator->create_element(
+            $pageid,
+            'image',
+            ['image' => file_get_unused_draft_itemid(), 'width' => 10, 'height' => 10]
+        );
+        $fs = get_file_storage();
+        $record = [
+            'contextid' => $template->get_context()->id,
+            'component' => 'tool_certificate',
+            'filearea' => 'element',
+            'itemid' => $element->get_id(),
+            'filepath' => '/',
+        ];
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">'
+            . '<image xlink:href="http://169.254.169.254/x.png" width="1" height="1"/><rect width="1" height="1"/></svg>'
+            . '<!--x.svg?-->';
+        $png = base64_decode(substr(self::PNG, strlen('data:image/png;base64,')));
+        $cases = [
+            'svg named png' => ['x.png', $svg, 0, 1],
+            'png named svg' => ['y.svg', $png, 1, 0],
+            'garbage named png' => ['z.png', 'not an image', 0, 0],
+            'garbage named svg' => ['w.svg', 'not an image', 0, 0],
+            'png named png' => ['v.png', $png, 1, 0],
+        ];
+        foreach ($cases as $case => [$name, $bytes, $rasters, $svgs]) {
+            $file = $fs->create_file_from_string(['filename' => $name] + $record, $bytes);
+            $drawnraster = [];
+            $drawnsvg = [];
+            $pdf = $this->getMockBuilder(\pdf::class)->onlyMethods(['Image', 'ImageSVG'])->getMock();
+            $pdf->method('Image')->willReturnCallback(function ($data) use (&$drawnraster) {
+                $drawnraster[] = $data;
+                return null;
+            });
+            $pdf->method('ImageSVG')->willReturnCallback(function ($data) use (&$drawnsvg) {
+                $drawnsvg[] = $data;
+                return null;
+            });
+            element_helper::render_image($pdf, $element, $file, [], 10, 10);
+            $this->assertCount($rasters, $drawnraster, $case);
+            $this->assertCount($svgs, $drawnsvg, $case);
+            if ($svgs) {
+                $this->assertStringNotContainsString('169.254', $drawnsvg[0], $case);
+                $this->assertStringContainsString('<rect', $drawnsvg[0], $case);
+            }
+        }
     }
 
     /**

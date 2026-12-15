@@ -1,0 +1,1 @@
+s/\$template = \\tool_certificate\\template::require_manageable\(\$params\['id'\]\);\n\n        \$template->delete\(\);/\$template = \\tool_certificate\\template::instance(\$params['id']);\n\n        \$template->delete();/;

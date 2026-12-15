@@ -47,7 +47,11 @@ if ($iscoursepage) {
     admin_externalpage_setup('tool_certificate/managetemplates', '', null, '', ['nosearch' => true]);
 }
 
-if (!\tool_certificate\permission::can_view_admin_tree()) {
+// The list is the templates menu's (its report asks the same); a course's page also answers by the course: only who
+// views templates there, with an active way into the course, opens it.
+$canview = \tool_certificate\permission::can_view_admin_tree()
+    && (!$iscoursepage || \tool_certificate\permission::can_view_templates_in_context($context));
+if (!$canview) {
     throw new moodle_exception('issueormangenotallowed', 'tool_certificate');
 }
 
@@ -62,6 +66,7 @@ $outputpage = new \tool_certificate\output\templates_page($iscoursepage ? (int) 
 
 $data = $outputpage->export_for_template($PAGE->get_renderer('core'));
 if (\tool_certificate\permission::can_create()) {
+    // Reached on a course's page only by who views its templates, checked above.
     $data += ['addbutton' => true, 'addbuttontitle' => get_string('createtemplate', 'tool_certificate'),
         'addbuttonurl' => null, 'addbuttonattrs' => ['name' => 'data-contextid', 'value' => $context->id],
         'addbuttonicon' => true, ];

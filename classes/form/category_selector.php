@@ -47,7 +47,8 @@ class category_selector extends dynamic_form {
      */
     protected function get_template(): template {
         if ($this->template === null) {
-            $this->template = template::instance($this->_ajaxformdata['id']);
+            // A template that does not exist is refused as one the user does not manage.
+            $this->template = template::require_manageable((int)($this->_ajaxformdata['id'] ?? 0));
         }
         return $this->template;
     }

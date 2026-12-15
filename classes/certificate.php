@@ -67,7 +67,14 @@ class certificate {
 
         // Save the file if it exists that is currently in the draft area.
         require_once($CFG->dirroot . '/lib/filelib.php');
-        file_save_draft_area_files($draftitemid, \context_system::instance()->id, 'tool_certificate', $filearea, 0);
+        file_save_draft_area_files(
+            $draftitemid,
+            \context_system::instance()->id,
+            'tool_certificate',
+            $filearea,
+            0,
+            upload_image_form::get_filemanager_options()
+        );
     }
 
     /**

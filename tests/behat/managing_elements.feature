@@ -92,8 +92,10 @@ Feature: Being able to manage elements in a certificate template
       | Height                 | 15                         |
     And I click on "Save" "button" in the ".modal.show .modal-footer" "css_element"
     And I should see "Digital signature" in the "[data-region='elementlist']" "css_element"
-    # The passphrase is stored encrypted and never sent back to the form; an empty field keeps it.
+    # The passphrase is stored encrypted and never sent back to the form; an empty field keeps it. The signing
+    # certificate is named, never put back in the file manager; an empty file manager keeps it.
     And I click on "Edit 'Digital signature'" "link" in the "Digital signature" "list_item"
+    And I should see "signature.crt" in the ".modal.show" "css_element"
     And the following fields match these values:
       | Signature name         | This is the signature name |
       | Signature password     |                            |

@@ -54,7 +54,7 @@ class templates extends external_api {
             ['id' => $templateid, 'categoryid' => $categoryid]
         );
         self::validate_context(\context_system::instance());
-        $template = \tool_certificate\template::instance($params['id']);
+        $template = \tool_certificate\template::require_manageable($params['id']);
         $context = $params['categoryid'] ? \context_coursecat::instance($params['categoryid']) : $template->get_context();
         $template->require_can_duplicate($context);
 
@@ -94,8 +94,7 @@ class templates extends external_api {
             ['id' => $templateid]
         );
         self::validate_context(\context_system::instance());
-        $template = \tool_certificate\template::instance($params['id']);
-        $template->require_can_manage();
+        $template = \tool_certificate\template::require_manageable($params['id']);
 
         $template->delete();
     }

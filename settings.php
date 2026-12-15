@@ -85,6 +85,13 @@ if ($hassiteconfig) {
         new lang_string('issuelangdesc', 'tool_certificate'),
         false
     ));
+    // On by default: a site that never set it keeps sending the PDF to every verifier, as before the setting existed.
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_certificate/verifierdownload',
+        new lang_string('verifierdownload', 'tool_certificate'),
+        new lang_string('verifierdownload_desc', 'tool_certificate'),
+        1
+    ));
     $settings->add(new admin_setting_configselect(
         'tool_certificate/show_shareonlinkedin',
         new lang_string('show_shareonlinkedin', 'tool_certificate'),

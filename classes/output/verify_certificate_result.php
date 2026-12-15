@@ -86,7 +86,10 @@ class verify_certificate_result implements renderable, templatable {
      * @param \stdClass $issue
      */
     public function __construct($issue) {
-        $this->viewurl = template::view_url($issue->code);
+        // The button to the file is offered only to a reader who may download it.
+        $template = template::instance((int) $issue->templateid);
+        $candownload = \tool_certificate\permission::can_download_issue($template, $issue);
+        $this->viewurl = $candownload ? template::view_url($issue->code) : '';
         $this->userprofileurl = new \moodle_url('/user/view.php', ['id' => $issue->userid]);
         $this->userfullname = @json_decode($issue->data, true)['userfullname'];
         $this->certificatename = $issue->certificatename;

@@ -563,12 +563,61 @@ class template {
      * @return template
      */
     public static function find_by_element_id($id): template {
+        return self::find_by_element_id_or_null((int) $id, MUST_EXIST);
+    }
+
+    /**
+     * Returns the template an element belongs to, or null when there is no such element.
+     *
+     * @param int $id the element id
+     * @param int $strictness IGNORE_MISSING, or MUST_EXIST to throw for a missing element
+     * @return template|null
+     */
+    public static function find_by_element_id_or_null(int $id, int $strictness = IGNORE_MISSING): ?template {
         global $DB;
         $template = $DB->get_record_sql('SELECT t.* FROM {tool_certificate_templates} t
             JOIN {tool_certificate_pages} p ON p.templateid = t.id
             JOIN {tool_certificate_elements} e ON e.pageid = p.id
-            WHERE e.id = :id', ['id' => $id], MUST_EXIST);
-        return self::instance(0, $template);
+            WHERE e.id = :id', ['id' => $id], $strictness);
+        return $template ? self::instance(0, $template) : null;
+    }
+
+    /**
+     * The template a request names to change, by its own id or by one of its elements' ids, refused unless the user
+     * manages it ({@see permission::can_manage()}).
+     *
+     * A missing template or element gets the refusal of one the user does not manage, from the system context, so
+     * the answer tells nobody which ids exist or which course a template belongs to.
+     *
+     * @param int $templateid the template id, 0 when the element names it
+     * @param int $elementid the element id, when the template id is 0
+     * @return template
+     * @throws \required_capability_exception when there is no such template or the user does not manage it
+     */
+    public static function require_manageable(int $templateid, int $elementid = 0): template {
+        global $DB;
+        if ($templateid) {
+            $record = $DB->get_record('tool_certificate_templates', ['id' => $templateid]);
+            $template = $record ? self::instance(0, $record) : null;
+        } else {
+            $template = self::find_by_element_id_or_null($elementid);
+        }
+        if (!$template || !$template->can_manage()) {
+            throw new \required_capability_exception(\context_system::instance(), 'tool/certificate:manage', 'nopermissions', '');
+        }
+        return $template;
+    }
+
+    /**
+     * The template a page belongs to, refused unless the user manages it, as {@see self::require_manageable()}.
+     *
+     * @param int $pageid the page id
+     * @return template
+     * @throws \required_capability_exception when there is no such page or the user does not manage its template
+     */
+    public static function require_manageable_for_page(int $pageid): template {
+        global $DB;
+        return self::require_manageable((int) $DB->get_field('tool_certificate_pages', 'templateid', ['id' => $pageid]));
     }
 
     /**

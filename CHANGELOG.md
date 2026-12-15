@@ -27,12 +27,34 @@
 - Digital signature element: the passphrase of the signing key is stored encrypted (`\core\encryption`) and is never
   sent back to the form or to the browser; the field is empty on edit, and left empty it keeps the stored passphrase.
   The upgrade to 2026121404 encrypts the passphrases stored in plain text; one not yet encrypted is still read. The
-  signing certificate file, which holds the private key, is no longer served by `pluginfile.php`; a template manager
-  who edits the element still gets the file in their own draft area (they can replace it anyway). The element form's
+  signing certificate file, which holds the private key, is no longer served by `pluginfile.php`, nor copied into the
+  draft area of a manager who edits or duplicates the element: the form names the stored file and offers an empty file
+  manager for a replacement and a box to remove it, and an empty file manager keeps the stored file. The element form's
   answer and the template editor's export no longer carry the element's stored settings. A passphrase the site's
   key cannot decrypt (a node with its own secret directory, a database restored without its data directory) leaves
   the PDF unsigned, with a debugging message, instead of failing the PDF after the issue was stored; the README says
   the secret directory must be shared by every node
+- An image file is drawn by what its bytes are, not by its name: a PNG, JPEG or GIF as a raster, anything else read as
+  an SVG only after the fetching images are taken out, and bytes that are neither are not drawn, so an SVG named
+  `.png` no longer reaches TCPDF's own SVG reader. The image element reads its stored file coordinates again and
+  draws only a shared image, whatever an older or duplicated row names
+- The PDF reads no file an SVG names in a spelling the old filter missed: an `image` element with any namespace
+  prefix (`<x:image>`, `<a:b:image>`, the way TCPDF reads the name) is dropped unless it embeds a PNG, JPEG or GIF,
+  judged by the image's content and not by the type it declares; an SVG with a document type declaration is not drawn
+- Managing templates in a course asks for the same active way into the course as issuing (`can_manage()`): a teacher
+  whose enrolment is suspended or ended no longer edits, moves, deletes, duplicates, renames or previews the course's
+  templates, opens their files, or opens the course's templates page. The template details page needs the right to
+  manage the template, not only to issue it. The element and template web services, the inline renaming and the
+  element files answer an id that names nothing as they answer one the user may not manage, from the system context,
+  so they tell nobody which ids exist or which course a template belongs to; so do the template editor's forms (page,
+  element, duplicate, details), the template page and the details page, which used to fail differently for a missing id
+- New setting "Verifiers download the certificate" (on by default, the previous behaviour): unchecked, a person who
+  verifies a code sees the verification result but not the PDF, which only its holder and the staff who may view the
+  certificate open. The certificate file answers a code that names no issue as one the reader may not download
+- The image and digital signature elements reference only a shared image (system context, `tool_certificate`,
+  `image`) whatever file id a save names; the digital signature element no longer stores a signing file named by id.
+  Uploading shared images applies the upload form's limits (subfolders, number of files, size) on save; the types
+  are checked by the upload form's validation
 - Verification codes take every random character from PHP's cryptographic generator (`random_int()`), in the same
   shape, so every code issued before stays valid. The verification page is not rate limited: Moodle has no request
   limiter a plugin can use, and the README says how a site limits it in front of Moodle

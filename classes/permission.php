@@ -33,13 +33,16 @@ namespace tool_certificate;
  */
 class permission {
     /**
-     * If a user can manage this template.
+     * If the current user may manage templates in a context: edit, move, delete, duplicate and preview them.
+     *
+     * In a course, or below it, the user must also enter the course as staff ({@see self::enters_course()}), as for
+     * issuing and reading: the course role that grants the capability outlives a suspended or ended enrolment.
      *
      * @param \context $context
      * @return bool
      */
     public static function can_manage(\context $context): bool {
-        return has_capability('tool/certificate:manage', $context);
+        return has_capability('tool/certificate:manage', $context) && self::enters_course($context);
     }
 
     /**
@@ -314,6 +317,25 @@ class permission {
             return false;
         }
         return has_capability('tool/certificate:viewallcertificates', $context) && self::enters_course($context);
+    }
+
+    /**
+     * If the current user may download the PDF of an issued certificate.
+     *
+     * Who may view the issue ({@see self::can_view_issue()}, decided in the issue's own context) downloads it; a
+     * verifier does too, unless the site set "Verifiers download the certificate" off, when verifying shows only the
+     * result page. Every route to the PDF (pluginfile.php, view.php, the verification result's button) asks this.
+     *
+     * @param template $template the issue's template
+     * @param \stdClass $issue a row of tool_certificate_issues
+     * @return bool
+     */
+    public static function can_download_issue(template $template, \stdClass $issue): bool {
+        if (self::can_view_issue($template, $issue, $template->get_issue_context($issue))) {
+            return true;
+        }
+        // A default-on setting: only an explicit '0' turns it off.
+        return self::can_verify() && get_config('tool_certificate', 'verifierdownload') !== '0';
     }
 
     /**
