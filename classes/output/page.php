@@ -77,6 +77,7 @@ class page extends persistent_exporter {
             'movedownurl' => ['type' => PARAM_URL],
             'deleteurl' => ['type' => PARAM_URL],
             'pagenumber' => ['type' => PARAM_INT],
+            'edittitle' => ['type' => PARAM_NOTAGS],
             'rightmarginoffset' => ['type' => PARAM_INT],
             'pagecentreoffset' => ['type' => PARAM_INT],
             'widthbetweenmargins' => ['type' => PARAM_INT],
@@ -101,6 +102,8 @@ class page extends persistent_exporter {
             'elements' => $exportedelements,
             'haselements' => !empty($exportedelements),
             'pagenumber' => $sequence + 1,
+            // Built here, plain, for the template to escape once, as the elements' titles are.
+            'edittitle' => get_string('editpage', 'tool_certificate', $sequence + 1),
             'title' => get_string('page', 'tool_certificate', $sequence + 1),
             'deleteurl' => '',
             'moveupurl' => '',

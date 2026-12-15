@@ -20,14 +20,27 @@
  * @copyright  2019 Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define(['jquery', 'jqueryui', 'core_form/modalform', 'core/notification', 'core/str', 'core/ajax', 'core/sortable_list'],
-function($, jqui, ModalForm, Notification, Str, Ajax, SortableList) {
+define(['jquery', 'jqueryui', 'core_form/modalform', 'core/notification', 'core/str', 'core/ajax', 'core/sortable_list',
+    'core/mustache'],
+function($, jqui, ModalForm, Notification, Str, Ajax, SortableList, Mustache) {
+
+    /**
+     * The name an element's link carries, escaped for the HTML of a confirmation's text or a dialogue's title.
+     *
+     * The attribute holds the name as typed; the lang string it is put into is shown as HTML.
+     *
+     * @param {jQuery} link
+     * @return {String}
+     */
+    var escapedName = function(link) {
+        return Mustache.escape(link.attr('data-name') || '');
+    };
 
     var deleteElement = function(e) {
         e.preventDefault();
         Str.get_strings([
             {key: 'confirm', component: 'moodle'},
-            {key: 'deleteelementconfirm', component: 'tool_certificate', param: $(e.currentTarget).attr('data-name')},
+            {key: 'deleteelementconfirm', component: 'tool_certificate', param: escapedName($(e.currentTarget))},
             {key: 'delete', component: 'moodle'},
             {key: 'cancel', component: 'moodle'}
         ]).done(function(s) {
@@ -52,7 +65,7 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList) {
         var modal = new ModalForm({
             formClass: 'tool_certificate\\edit_element_form',
             args: {id: $(e.currentTarget).attr('data-id')},
-            modalConfig: {title: Str.get_string('editelement', 'tool_certificate', $(e.currentTarget).attr('data-name'))},
+            modalConfig: {title: Str.get_string('editelement', 'tool_certificate', escapedName($(e.currentTarget)))},
             saveButtonText: Str.get_string('save'),
             returnFocus: $(e.currentTarget),
         });

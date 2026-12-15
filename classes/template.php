@@ -39,6 +39,12 @@ use tool_certificate\customfield\issue_handler;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class template {
+    /**
+     * @var int the most users one submission of the issue form may name: each gets a PDF and a message in the
+     *     request that issues them
+     */
+    public const MAX_USERS_PER_ISSUE = 100;
+
     /** @var persistent\template */
     protected $persistent;
 
@@ -462,10 +468,11 @@ class template {
     /**
      * Returns the formatted name of the template.
      *
+     * @param bool $escape whether the name is escaped for HTML ({@see persistent\template::get_formatted_name()})
      * @return string the name of the template
      */
-    public function get_formatted_name() {
-        return $this->persistent->get_formatted_name();
+    public function get_formatted_name(bool $escape = false) {
+        return $this->persistent->get_formatted_name($escape);
     }
 
     /**
@@ -475,7 +482,8 @@ class template {
      */
     public function get_editable_name(): inplace_editable {
         $editable = $this->can_manage();
-        $displayname = $this->get_formatted_name();
+        // The display value is printed as HTML; the label goes through the template's escaping.
+        $displayname = $this->get_formatted_name(true);
         if ($editable) {
             $displayname = \html_writer::link($this->edit_url(), $displayname);
         }
@@ -700,6 +708,42 @@ class template {
      */
     public function can_issue(int $issuetouserid, ?\context $context = null): bool {
         return $this->can_issue_to_anybody($context) && !permission::is_user_hidden_by_tenancy($issuetouserid);
+    }
+
+    /**
+     * The users the current user may issue this template to by hand: the candidates of the issue form's selector,
+     * and the only users the form accepts.
+     *
+     * A real account (not deleted, confirmed, not the guest) the tenancy lets the current user see. For a template
+     * of a course, only a user actively enrolled in that course and, in a course with separate groups, a member of
+     * one of the current user's groups unless they access all groups, as the course's participants page lists them.
+     * Whether the current user may issue at all is {@see self::can_issue_to_anybody()}, asked before.
+     *
+     * @param string $alias the alias of the {user} table in the caller's query
+     * @return array [string $where, array $params] a condition on that table, with named parameters
+     */
+    public function get_issuable_users_sql(string $alias = 'u'): array {
+        global $CFG, $USER;
+
+        $where = "{$alias}.deleted = 0 AND {$alias}.confirmed = 1 AND {$alias}.id <> :issuableguestid AND "
+            . \tool_certificate\certificate::get_users_subquery($alias);
+        $params = ['issuableguestid' => (int) $CFG->siteguest];
+
+        $coursecontext = $this->get_context()->get_course_context(false);
+        if (!$coursecontext || (int) $coursecontext->instanceid === (int) SITEID) {
+            return [$where, $params];
+        }
+        $groupids = 0;
+        $course = get_course((int) $coursecontext->instanceid);
+        if ((int) $course->groupmode === SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $coursecontext)) {
+            $groupids = array_keys(groups_get_all_groups((int) $course->id, (int) $USER->id, 0, 'g.id'));
+            if (!$groupids) {
+                // No group of their own: nobody, never everybody (get_enrolled_sql() reads an empty list as no filter).
+                return ['1 = 0', []];
+            }
+        }
+        [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext, '', $groupids, true);
+        return ["{$where} AND {$alias}.id IN ({$enrolledsql})", $params + $enrolledparams];
     }
 
     /**
@@ -1070,7 +1114,8 @@ class template {
         $list = [];
         foreach ($templates as $t) {
             context_helper::preload_from_record($t);
-            $list[$t->id] = format_string($t->name, true, ['context' => $t->contextid, 'escape' => false]);
+            // A select's options are printed as HTML.
+            $list[$t->id] = format_string($t->name, true, ['context' => $t->contextid]);
         }
         return $list;
     }

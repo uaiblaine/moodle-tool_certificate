@@ -34,6 +34,9 @@ class mobile {
     /**
      * Returns the data required to display the user's certificates.
      *
+     * The names are plain text: the app prints them from the page's other data
+     * ({@see self::mobile_my_certificates_view()}), never as part of its template.
+     *
      * @param  int $userid
      * @return array Array containing certificates data.
      */
@@ -46,8 +49,8 @@ class mobile {
             $context = \context::instance_by_id($issue->contextid);
             $certificates[] = [
                 'id' => $issue->id,
-                'name' => format_string($issue->name, true, ['context' => $context]),
-                'coursename' => format_string($issue->coursename, true, ['context' => $context]),
+                'name' => format_string($issue->name, true, ['context' => $context, 'escape' => false]),
+                'coursename' => format_string($issue->coursename, true, ['context' => $context, 'escape' => false]),
                 'timecreated' => (int)$issue->timecreated,
                 'expires' => (int)$issue->expires,
                 'isexpired' => (int)$issue->expires && (int)$issue->expires <= \core\di::get(\core\clock::class)->time(),
@@ -90,6 +93,18 @@ class mobile {
 
         $data = self::mobile_my_certificates_data((int) $userid);
 
+        // The app compiles the page as an Angular template: a name written into it would be read as Angular
+        // (`{{ ... }}`). The names and the file's URL go in the other data, which the app decodes from JSON and the
+        // template prints by interpolation, as text.
+        $texts = [];
+        foreach ($data['certificates'] as $certificate) {
+            $texts[$certificate['id']] = [
+                'name' => $certificate['name'],
+                'coursename' => (string) $certificate['coursename'],
+                'fileurl' => $certificate['fileurl'],
+            ];
+        }
+
         return [
             'templates' => [
                 [
@@ -98,7 +113,7 @@ class mobile {
                 ],
             ],
             'javascript' => '',
-            'otherdata' => '',
+            'otherdata' => ['certificates' => json_encode($texts, JSON_FORCE_OBJECT)],
             'files' => '',
         ];
     }

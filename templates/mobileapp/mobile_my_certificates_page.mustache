@@ -19,6 +19,9 @@
 
     Template for showing list of certificate issues in the mobile app.
 
+    The app compiles this page as an Angular template, so no text an author or a teacher wrote is written into it:
+    the names and the file's URL are read from CONTENT_OTHERDATA.certificates, keyed by issue id.
+
     Example context (json):
     {
         "certificates": [
@@ -56,7 +59,10 @@
     <ion-accordion role="item" value="tool-certificate-<% id %>" toggle-icon-slot="start" class="tool-certificate-my-item">
         <ion-item class="ion-text-wrap divider" slot="header">
             <ion-label>
-                <p class="item-heading"><% name %><%#coursename%> - <% coursename %><%/coursename%></p>
+                <p class="item-heading">
+                    {{ CONTENT_OTHERDATA.certificates['<% id %>'].name }}<%#coursename%>
+                    - {{ CONTENT_OTHERDATA.certificates['<% id %>'].coursename }}<%/coursename%>
+                </p>
             </ion-label>
         </ion-item>
         <div slot="content">
@@ -95,7 +101,7 @@
                 </ion-item>
                 <%/canverify%>
             </ion-item-group>
-            <ion-button class="ion-margin" expand="block" [core-download-file]="{ fileurl: '<% fileurl %>' }">
+            <ion-button class="ion-margin" expand="block" [core-download-file]="{ fileurl: CONTENT_OTHERDATA.certificates['<% id %>'].fileurl }">
                 <ion-icon slot="start" name="fas-download" aria-hidden="true"></ion-icon>
                 {{ 'plugin.tool_certificate.view' | translate }}
             </ion-button>
@@ -131,7 +137,8 @@
     <%#certificates%>
         <ion-row role="row">
             <ion-col role="gridcell" class="ion-justify-content-center ion-text-center">
-                <% name %><%#coursename%> - <% coursename %><%/coursename%>
+                {{ CONTENT_OTHERDATA.certificates['<% id %>'].name }}<%#coursename%>
+                - {{ CONTENT_OTHERDATA.certificates['<% id %>'].coursename }}<%/coursename%>
             </ion-col>
             <ion-col role="gridcell" class="ion-justify-content-center ion-text-center">
                 {{ <% timecreated %> * 1000 | coreFormatDate }}
@@ -159,7 +166,7 @@
             <%/canverify%>
             <ion-col role="gridcell" class="ion-justify-content-center ion-text-center">
                 <ion-button class="ion-margin" [attr.aria-label]="'plugin.tool_certificate.view' | translate" fill="outline"
-                    [core-download-file]="{ fileurl: '<% fileurl %>' }">
+                    [core-download-file]="{ fileurl: CONTENT_OTHERDATA.certificates['<% id %>'].fileurl }">
                     <ion-icon slot="icon-only" name="fas-download" aria-hidden="true"></ion-icon>
                 </ion-button>
             </ion-col>

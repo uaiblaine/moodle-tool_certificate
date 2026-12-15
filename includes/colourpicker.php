@@ -59,7 +59,9 @@ class moodlequickform_tool_certificate_colourpicker extends moodlequickform_edit
         global $PAGE, $OUTPUT;
 
         $PAGE->requires->js_init_call('M.util.init_colour_picker', [$this->getAttribute('id'), null]);
-        $content = '<label class="accesshide" for="' . $this->getAttribute('id') . '" >' . $this->getLabel() . '</label>';
+        // The form's own label is printed without a "for" (no template of core's draws this element), so the field is
+        // named by a hidden label of its own: core's label markup, with Bootstrap 5's class (accesshide is deprecated).
+        $content = html_writer::label($this->getLabel(), $this->getAttribute('id'), false, ['class' => 'visually-hidden']);
         $content .= html_writer::start_tag('div', ['class' => 'form-colourpicker defaultsnext']);
         $content .= html_writer::tag('div', $OUTPUT->pix_icon(
             'i/loading',

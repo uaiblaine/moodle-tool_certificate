@@ -2,6 +2,32 @@
 
 ## Unreleased
 ### Security
+- Issuing by hand: the user selector of the issue form offers, for a course template, only the users actively
+  enrolled in the course, and in a course with separate groups only the members of the teacher's own groups unless
+  they access all groups; it shows identity fields and full names as the template's context allows, and returns at
+  most 101 users whatever limit a request asks. The form issues only those users (never a deleted user, the guest, or
+  one outside the course), refuses a submission naming more than 100 users before issuing any, and answers alike for a
+  user id that names nobody and for a user it refuses. The selector answers alike for a missing template and a refused
+  one, and validates the system context instead of logging the caller into the template's course
+- A paragraph's certificate variables of user fields are offered and accepted as the template's own context allows,
+  not as any other category the author manages does
+- The verification page escapes the holder's name and the certificate's name; the user field element prints a
+  column of the user table as text on the PDF and in the editor; the names of templates and elements are escaped once
+  where they are printed as HTML (links, inplace editables, the duplicate confirmation, the report's template filter)
+  and the confirmations and dialogue titles of the template editor and list escape the name they show
+- The Moodle App page of the user's certificates no longer writes template and course names into its template, which
+  the app compiles as Angular: the names and the file's URL are passed as the page's data
+- The privacy export writes nothing unless the system context, where the issues are declared, is approved
+- The element types page refuses a name that is no installed element type before writing any setting (moving such a
+  name moved the first type of the list)
+- The page editor builds the titles of its "Edit" links on the server and the template escapes them once: an element's
+  name no longer passes through core's string helper, whose output is printed unescaped
+- The GitHub workflow pins its actions to commit SHAs
+- The issue form answers alike for a template id that names no template and for one the caller may not issue, and
+  validates the system context instead of logging the caller into the template's course; a value of its users field
+  that is a list is refused like a user who may not get the certificate, instead of ending in an error
+- The delete and duplicate links of the templates list carry the template's name as the page shows it (a multilang
+  name no longer reaches the dialogue as markup)
 - The issues report is shown only in its template's own context, or in a course certificate activity for the
   activity's own template; a context or template id the request names no longer widens it to other templates' issues
 - The template details form saves a template only in a context where the user manages templates: a course template
@@ -85,6 +111,12 @@
   and subfolders, not the accepted file types); a request that skipped the form stored every file of its draft areas
 - The Marketplace release workflow pins the called workflow to a commit and declares read-only permissions
 ### Fixed
+- The privacy export keeps two issues of one template apart, each in a folder named after its code; the second
+  overwrote the first
+- The template search reads `%` and `_` as text, not as wildcards
+- Paragraph element: a font size below 25% of the element's and a line height below 0.5 are removed, so no text
+  prints too small to read or over another line
+- The colour picker's hidden label uses Bootstrap 5's `visually-hidden` class instead of the deprecated `accesshide`
 - Paragraph element: a preview that carries an unsaved issue (the course certificate activity's preview) prints the
   values that issue holds, as the fields element does; it printed each field's preview value
 - A list in a box too narrow for its indents no longer makes the PDF add pages until the server runs out of memory:

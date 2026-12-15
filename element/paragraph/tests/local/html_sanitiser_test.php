@@ -294,6 +294,21 @@ final class html_sanitiser_test extends advanced_testcase {
     }
 
     /**
+     * A font size below a quarter of the element's and a line height below half the font's are removed, so no text is
+     * printed too small to read or over another line; the smallest allowed ones are kept.
+     */
+    public function test_a_size_too_small_to_read_is_removed(): void {
+        $toosmall = ['font-size: 0%', 'font-size: 0em', 'font-size: 0.2em', 'font-size: 24%', 'line-height: 0', 'line-height: 0.4'];
+        foreach ($toosmall as $style) {
+            $this->assertSame('<p>a</p>', html_sanitiser::clean('<p style="' . $style . '">a</p>'), $style);
+        }
+        // Controls: the smallest sizes kept.
+        foreach (['font-size: 25%;', 'font-size: 0.25em;', 'line-height: 0.5;'] as $style) {
+            $this->assertSame('<p style="' . $style . '">a</p>', html_sanitiser::clean('<p style="' . $style . '">a</p>'));
+        }
+    }
+
+    /**
      * What the allowlist returns is what it returns again, and no cell is left with the padding it carried.
      */
     public function test_a_padding_is_cleaned_once(): void {

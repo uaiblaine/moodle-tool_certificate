@@ -30,9 +30,9 @@
     {
         "haselements": 1,
         "elements": [
-            {"name": "Element1", "type": "Type1", "id": 1},
-            {"name": "Element2", "type": "Type2", "id": 2},
-            {"name": "Element3", "type": "Type3", "id": 3}
+            {"name": "Element1", "type": "Type1", "id": 1, "displayname": "Element1", "edittitle": "Edit 'Element1'"},
+            {"name": "Element2", "type": "Type2", "id": 2, "displayname": "Element2", "edittitle": "Edit 'Element2'"},
+            {"name": "Element3", "type": "Type3", "id": 3, "displayname": "Element3", "edittitle": "Edit 'Element3'"}
         ]
     }
 }}
@@ -49,7 +49,7 @@
                    href="#"
                    data-id="{{id}}"
                    data-name="{{displayname}}"
-                   title="{{#str}}editelement, tool_certificate, {{displayname}}{{/str}}"
+                   title="{{edittitle}}"
                 >
                     {{#pix}} i/settings, core {{/pix}}
                 </a>

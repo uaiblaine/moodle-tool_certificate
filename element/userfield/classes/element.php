@@ -206,15 +206,6 @@ class element extends \tool_certificate\element {
     }
 
     /**
-     * Returns a field value
-     *
-     * @param \stdClass $user the user we are rendering this for
-     */
-    protected function get_user_field_value($user) {
-        return self::get_field_value($user, (string) $this->get_data());
-    }
-
-    /**
      * Returns the value of one user field, as this element prints it.
      *
      * Shared with the certificate variables of {@see hook_callbacks}, so both print the same value.
@@ -257,9 +248,24 @@ class element extends \tool_certificate\element {
      * @param \stdClass $issue the issue we are rendering
      */
     public function render($pdf, $preview, $user, $issue) {
-        // The value to display on the PDF.
-        $value = $this->get_user_field_value($user);
+        // The value to display on the PDF, which TCPDF reads as HTML.
+        $value = $this->get_user_field_html($user);
         \tool_certificate\element_helper::render_content($pdf, $this, $value);
+    }
+
+    /**
+     * Returns the value of the element's field as HTML, for the PDF and the editor.
+     *
+     * A column of the user table holds plain text, escaped here once; a custom profile field's display is HTML
+     * already. The certificate variables read the plain value instead ({@see self::get_field_value()}).
+     *
+     * @param \stdClass $user the user we are rendering this for
+     * @return string
+     */
+    protected function get_user_field_html(\stdClass $user): string {
+        $field = (string) $this->get_data();
+        $value = self::get_field_value($user, $field);
+        return is_number($field) ? $value : \tool_certificate\local\variables::escape($value);
     }
 
     /**
@@ -272,8 +278,8 @@ class element extends \tool_certificate\element {
         global $USER;
 
         // The value to display - we always want to show a value here so it can be repositioned.
-        $value = $this->get_user_field_value($USER);
-        $value = strlen($value) ? $value : $this->get_data();
+        $value = $this->get_user_field_html($USER);
+        $value = strlen($value) ? $value : s((string) $this->get_data());
         return \tool_certificate\element_helper::render_html_content($this, $value);
     }
 

@@ -448,7 +448,7 @@ class certificate {
         foreach (preg_split('/ +/', trim($search), -1, PREG_SPLIT_NO_EMPTY) as $word) {
             $i++;
             $query .= ' AND (' . $DB->sql_like('name', ":search{$i}1", false, false) . ')';
-            $params += ["search{$i}1" => '%' . $word . '%'];
+            $params += ["search{$i}1" => '%' . $DB->sql_like_escape($word) . '%'];
         }
 
         $result = $DB->get_records_sql($query, $params);

@@ -178,7 +178,7 @@ final class element_test extends advanced_testcase {
      * Tests that the user field select offers the username among the standard user fields.
      *
      * Sites that store an external identifier (such as a national id number) in the username
-     * need to print it; get_user_field_value() reads any user column, so only the select gates it.
+     * need to print it; the element reads any user column, so only the select gates it.
      */
     public function test_edit_element_form_offers_username(): void {
         $this->setAdminUser();

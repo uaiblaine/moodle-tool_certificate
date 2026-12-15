@@ -108,6 +108,11 @@ class provider implements
         global $DB;
 
         $user = $contextlist->get_user();
+        // The issues are declared in the system context ({@see self::get_contexts_for_userid()}): an approved list
+        // without it exports none of them.
+        if (!in_array((int) \context_system::instance()->id, array_map('intval', $contextlist->get_contextids()), true)) {
+            return;
+        }
 
         $sql = 'SELECT i.*, t.name as certificatename
                   FROM {tool_certificate_issues} i
@@ -131,7 +136,11 @@ class provider implements
                 'expires' => $record->expires ? transform::datetime($record->expires) : null,
             ];
 
-            $subcontext = array_merge($contextpath, [clean_param($record->certificatename, PARAM_FILE)]);
+            // One folder per issue, under its template's name: two issues of one template keep their own data and PDF.
+            $subcontext = array_merge(
+                $contextpath,
+                [clean_param($record->certificatename, PARAM_FILE), clean_param($record->code, PARAM_FILE)]
+            );
             writer::with_context($context)->export_data($subcontext, $data);
             // The PDF is kept in the system context, beside every user's; it is exported with its issue's data.
             $files = $fs->get_area_files($systemcontextid, 'tool_certificate', 'issues', $record->id, 'id', false);

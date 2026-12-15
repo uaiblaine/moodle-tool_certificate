@@ -60,10 +60,16 @@ class template extends persistent {
     /**
      * Returns the formatted name of the template.
      *
+     * Plain by default, for a sink that escapes it itself (a Mustache double stash, a page title or the navigation bar,
+     * a lang string's parameter shown through such a sink, a PDF). Escaped for a sink that prints it as HTML (a link's
+     * text, an inplace editable's display value, a form's static text, a select's option): format_string() differs
+     * between the two only on `&`, `<` and `>`.
+     *
+     * @param bool $escape whether the name is escaped for HTML
      * @return string the name of the template
      */
-    public function get_formatted_name() {
-        return format_string($this->get('name'), true, ['escape' => false, 'context' => $this->get_context()]);
+    public function get_formatted_name(bool $escape = false) {
+        return format_string($this->get('name'), true, ['escape' => $escape, 'context' => $this->get_context()]);
     }
 
     /**

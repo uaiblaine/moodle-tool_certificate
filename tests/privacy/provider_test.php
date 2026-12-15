@@ -138,6 +138,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * Test for provider::export_user_data().
      */
     public function test_export_user_data(): void {
+        global $DB;
         /** @var \tool_certificate\template[] $templates */
         $templates = [
             $this->certgenerator->create_template((object) ['name' => 'Site template']),
@@ -158,22 +159,23 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $user1 = $this->getDataGenerator()->create_user();
         $user2 = $this->getDataGenerator()->create_user();
 
-        $templates[0]->issue_certificate($user1->id, null, ['courseid' => SITEID]);
+        $first = $templates[0]->issue_certificate($user1->id, null, ['courseid' => SITEID]);
         $templates[0]->issue_certificate($user2->id);
 
         // Issue a second certificate to our test user.
-        $templates[1]->issue_certificate($user1->id);
+        $second = $templates[1]->issue_certificate($user1->id);
+        $codes = $DB->get_records_menu('tool_certificate_issues', null, '', 'id, code');
 
-        // Export all of the data for the context for user 1.
+        // Export all of the data of user 1: the issues are declared in the system context, and written to the user's.
         $context = \context_user::instance($user1->id);
-        $this->export_context_data_for_user($user1->id, $context, 'tool_certificate');
+        $this->export_context_data_for_user($user1->id, \context_system::instance(), 'tool_certificate');
 
         /** @var \core_privacy\tests\request\content_writer $writer */
         $writer = writer::with_context($context);
         $this->assertTrue($writer->has_any_data());
 
         // First certificate.
-        $contextpath = [get_string('certificates', 'tool_certificate'), $templates[0]->get_name()];
+        $contextpath = [get_string('certificates', 'tool_certificate'), $templates[0]->get_name(), $codes[$first]];
         $data = $writer->get_data($contextpath);
 
         $this->assertEquals($data->name, $templates[0]->get_name());
@@ -187,7 +189,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertNull($data->expires);
 
         // Second certificate.
-        $contextpath = [get_string('certificates', 'tool_certificate'), $templates[1]->get_name()];
+        $contextpath = [get_string('certificates', 'tool_certificate'), $templates[1]->get_name(), $codes[$second]];
         $data = $writer->get_data($contextpath);
 
         $this->assertEquals($data->name, $templates[1]->get_name());
@@ -436,14 +438,63 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueid]);
 
         $context = \context_user::instance($user->id);
-        $this->export_context_data_for_user($user->id, $context, 'tool_certificate');
+        $this->export_context_data_for_user($user->id, \context_system::instance(), 'tool_certificate');
 
         /** @var \core_privacy\tests\request\content_writer $writer */
         $writer = writer::with_context($context);
-        $path = [get_string('certificates', 'tool_certificate'), $template->get_name()];
+        $path = [get_string('certificates', 'tool_certificate'), $template->get_name(), $issue->code];
         $this->assertEquals($issue->code, $writer->get_data($path)->code);
         $files = $writer->get_files($path);
         $this->assertSame([$issue->code . '.pdf'], array_keys($files));
         $this->assertStringStartsWith('%PDF', reset($files)->get_content());
+    }
+
+    /**
+     * Issues one template twice to one user, the template with a page so each PDF has content.
+     *
+     * @return array [\tool_certificate\template, \stdClass the user, string[] the two codes]
+     */
+    protected function issue_twice(): array {
+        global $DB;
+        $template = $this->certgenerator->create_template((object) ['name' => 'Site template']);
+        $this->certgenerator->create_page($template);
+        $template = \tool_certificate\template::instance($template->get_id());
+        $user = $this->getDataGenerator()->create_user();
+        $codes = [];
+        foreach ([$template->issue_certificate($user->id), $template->issue_certificate($user->id)] as $issueid) {
+            $codes[] = $DB->get_field('tool_certificate_issues', 'code', ['id' => $issueid]);
+        }
+        return [$template, $user, $codes];
+    }
+
+    /**
+     * Two issues of one template are exported apart, each with its own data and PDF.
+     */
+    public function test_two_issues_of_one_template_are_exported_apart(): void {
+        [$template, $user, $codes] = $this->issue_twice();
+
+        $this->export_context_data_for_user($user->id, \context_system::instance(), 'tool_certificate');
+        $writer = writer::with_context(\context_user::instance($user->id));
+        foreach ($codes as $code) {
+            $path = [get_string('certificates', 'tool_certificate'), $template->get_name(), $code];
+            $this->assertEquals($code, $writer->get_data($path)->code);
+            $this->assertSame([$code . '.pdf'], array_keys($writer->get_files($path)));
+        }
+    }
+
+    /**
+     * Nothing is exported when the approved list lacks the system context the issues are declared in.
+     */
+    public function test_an_approved_list_without_the_system_context_exports_nothing(): void {
+        [, $user] = $this->issue_twice();
+        $context = \context_user::instance($user->id);
+
+        $this->export_context_data_for_user($user->id, $context, 'tool_certificate');
+        $this->assertFalse(writer::with_context($context)->has_any_data());
+
+        // Control: the system context approved, the issues are exported.
+        writer::reset();
+        $this->export_context_data_for_user($user->id, \context_system::instance(), 'tool_certificate');
+        $this->assertTrue(writer::with_context($context)->has_any_data());
     }
 }

@@ -25,6 +25,10 @@ use tool_certificate\local\variable;
  * renders with, so a variable and its element always print the same thing; any other plugin may
  * add its own. Read the result through {@see \tool_certificate\local\variables::get_all()}.
  *
+ * When the variables are collected for one template (its element form), the hook carries the template's context, so
+ * a listener decides in it whether an author may choose a variable; without one, it decides as it would for any
+ * template of the current user.
+ *
  * @package    tool_certificate
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -34,6 +38,27 @@ use tool_certificate\local\variable;
 final class collect_variables {
     /** @var variable[] the variables, keyed by their key */
     private array $variables = [];
+
+    /** @var \context|null the context of the template the variables are offered for, if any */
+    private ?\context $context;
+
+    /**
+     * Constructor.
+     *
+     * @param \context|null $context the context of the template the variables are offered for, if any
+     */
+    public function __construct(?\context $context = null) {
+        $this->context = $context;
+    }
+
+    /**
+     * The context of the template the variables are offered for.
+     *
+     * @return \context|null null when they are collected for no one template (printing a certificate, a list)
+     */
+    public function get_context(): ?\context {
+        return $this->context;
+    }
 
     /**
      * Adds a variable. A key declared twice keeps its first declaration.

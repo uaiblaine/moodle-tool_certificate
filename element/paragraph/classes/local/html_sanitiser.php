@@ -23,8 +23,10 @@ namespace certificateelement_paragraph\local;
  * with their content, and a style keeps only the properties of {@see self::PROPERTIES} whose value matches.
  * The only attributes besides `style` are a table's `border` and a cell's `colspan` and width in percent. That
  * leaves TCPDF nothing to fetch (no image or link) and no size that ignores the shrinking of the font: a font
- * size is relative, at most {@see self::MAX_RELATIVE_FONT_SIZE} times the element's, and only the outermost one is
- * kept, so sizes do not multiply.
+ * size is relative, from {@see self::MIN_RELATIVE_FONT_SIZE} to {@see self::MAX_RELATIVE_FONT_SIZE} times the
+ * element's, and only the outermost one is kept, so sizes do not multiply. A line height is at least
+ * {@see self::MIN_LINE_HEIGHT}: a text too small to read, or lines drawn over each other, would be printed on a
+ * certificate nobody can read whole.
  *
  * Lists and tables are kept in the shape TCPDF can draw, since it raises PHP errors on an item, row or cell out
  * of place and loses cells of uneven rows: see {@see self::fix_table()}. A table's sections go and its rows
@@ -104,6 +106,12 @@ final class html_sanitiser {
 
     /** @var float the largest relative font size, as a multiple of the element's */
     public const MAX_RELATIVE_FONT_SIZE = 5.0;
+
+    /** @var float the smallest relative font size, as a multiple of the element's */
+    public const MIN_RELATIVE_FONT_SIZE = 0.25;
+
+    /** @var float the smallest line height, as a multiple of the font size */
+    public const MIN_LINE_HEIGHT = 0.5;
 
     /**
      * Returns the HTML with only the allowed tags and styles.
@@ -730,7 +738,17 @@ final class html_sanitiser {
             if (!isset(self::PROPERTIES[$property]) || !preg_match(self::PROPERTIES[$property], $value)) {
                 continue;
             }
-            if ($property === 'font-size' && (!$sizeallowed || self::relative_size($value) > self::MAX_RELATIVE_FONT_SIZE)) {
+            if (
+                $property === 'font-size'
+                && (
+                    !$sizeallowed
+                    || self::relative_size($value) > self::MAX_RELATIVE_FONT_SIZE
+                    || self::relative_size($value) < self::MIN_RELATIVE_FONT_SIZE
+                )
+            ) {
+                continue;
+            }
+            if ($property === 'line-height' && (float) $value < self::MIN_LINE_HEIGHT) {
                 continue;
             }
             $kept[$property] = $property . ': ' . $value . ';';
