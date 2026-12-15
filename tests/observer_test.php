@@ -87,6 +87,9 @@ final class observer_test extends advanced_testcase {
      */
     public function test_course_deleted_removes_the_issue_field_data_and_files(): void {
         global $DB;
+        // A test before this one may leave the handler singleton holding fields of its rolled-back transaction (the
+        // course certificate activity provisions them when it is installed).
+        \tool_certificate\customfield\issue_handler::reset_caches();
         $handler = \tool_certificate\customfield\issue_handler::create();
         $handler->ensure_field_exists('coursefullname', 'text', 'Course', true);
         \tool_certificate\customfield\issue_handler::reset_caches();
