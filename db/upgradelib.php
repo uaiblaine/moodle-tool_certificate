@@ -254,3 +254,31 @@ function tool_certificate_upgrade_add_permission_condition_to_reports() {
         $reportobj->set_condition_values($values);
     }
 }
+
+/**
+ * Encrypts the passphrase every digital signature element stored in plain text.
+ *
+ * The element still reads a plain-text passphrase, so a certificate issued before this step runs is signed alike;
+ * running it twice changes nothing. The two keys are the element's PASSWORD_KEY and LEGACY_PASSWORD_KEY
+ * ({@see \certificateelement_digitalsignature\element}), written out because an upgrade step must not depend on
+ * a subplugin's class.
+ */
+function tool_certificate_upgrade_encrypt_signature_passwords(): void {
+    global $DB;
+    $legacykey = 'signaturepassword';
+    $encryptedkey = 'signaturepasswordencrypted';
+    $records = $DB->get_recordset('tool_certificate_elements', ['element' => 'digitalsignature'], 'id', 'id, data');
+    foreach ($records as $record) {
+        $data = json_decode((string) $record->data, true);
+        if (!is_array($data) || !array_key_exists($legacykey, $data)) {
+            continue;
+        }
+        $plain = (string) $data[$legacykey];
+        unset($data[$legacykey]);
+        if ($plain !== '' && empty($data[$encryptedkey])) {
+            $data[$encryptedkey] = \core\encryption::encrypt($plain);
+        }
+        $DB->set_field('tool_certificate_elements', 'data', json_encode($data), ['id' => $record->id]);
+    }
+    $records->close();
+}

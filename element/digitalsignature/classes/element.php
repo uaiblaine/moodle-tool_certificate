@@ -26,6 +26,15 @@ use tool_certificate\element_helper;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class element extends \certificateelement_image\element {
+    /** @var string The key of the encrypted passphrase in the element's data */
+    const PASSWORD_KEY = 'signaturepasswordencrypted';
+
+    /**
+     * @var string The key of the passphrase stored in plain text before it was encrypted, read until the upgrade
+     *     ({@see tool_certificate_upgrade_encrypt_signature_passwords()}) or the element's next save replaces it
+     */
+    const LEGACY_PASSWORD_KEY = 'signaturepassword';
+
     /**
      * @var array The file manager options for the certificate.
      */
@@ -101,13 +110,15 @@ class element extends \certificateelement_image\element {
         $mform->setType('signaturename', PARAM_TEXT);
         $mform->setDefault('signaturename', '');
 
+        // Never filled from the stored value (see prepare_data_for_form()): left empty, the save keeps it.
         $mform->addElement(
             'passwordunmask',
             'signaturepassword',
             get_string('signaturepassword', 'certificateelement_digitalsignature')
         );
-        $mform->setType('signaturepassword', PARAM_TEXT);
+        $mform->setType('signaturepassword', PARAM_RAW);
         $mform->setDefault('signaturepassword', '');
+        $mform->addHelpButton('signaturepassword', 'signaturepassword', 'certificateelement_digitalsignature');
 
         $mform->addElement('text', 'signaturelocation', get_string('signaturelocation', 'certificateelement_digitalsignature'));
         $mform->setType('signaturelocation', PARAM_TEXT);
@@ -186,12 +197,14 @@ class element extends \certificateelement_image\element {
         \tool_certificate\element::save_form_data($data);
 
         // Handle file uploads.
+        // The file managers' bounds are the save's too: a request that skips the form stores no more files.
         file_save_draft_area_files(
             $data->image,
             $this->get_template()->get_context()->id,
             'tool_certificate',
             'element',
-            $this->get_id()
+            $this->get_id(),
+            $this->filemanageroptions
         );
 
         file_save_draft_area_files(
@@ -199,7 +212,8 @@ class element extends \certificateelement_image\element {
             $this->get_template()->get_context()->id,
             'tool_certificate',
             'elementaux',
-            $this->get_id()
+            $this->get_id(),
+            $this->signaturefilemanageroptions
         );
     }
 
@@ -213,7 +227,6 @@ class element extends \certificateelement_image\element {
     private function calculate_additional_data($data) {
         $arrtostore = [
             'signaturename' => $data->signaturename,
-            'signaturepassword' => $data->signaturepassword,
             'signaturelocation' => $data->signaturelocation,
             'signaturereason' => $data->signaturereason,
             'signaturecontactinfo' => $data->signaturecontactinfo,
@@ -248,7 +261,56 @@ class element extends \certificateelement_image\element {
             }
         }
 
+        $password = $this->get_signature_password_to_store((string) ($data->signaturepassword ?? ''));
+        if ($password !== '') {
+            $arrtostore[self::PASSWORD_KEY] = $password;
+        }
+
         return json_encode($arrtostore);
+    }
+
+    /**
+     * The passphrase to store, encrypted: the one posted, else the one stored already.
+     *
+     * The form never shows the stored passphrase, so an empty field means "keep it". A passphrase stored in plain
+     * text before it was encrypted is encrypted now.
+     *
+     * @param string $posted the passphrase posted, empty when the field was left empty
+     * @return string the encrypted passphrase, empty when there is none
+     */
+    private function get_signature_password_to_store(string $posted): string {
+        if ($posted !== '') {
+            return \core\encryption::encrypt($posted);
+        }
+        $stored = $this->get_id() ? json_decode((string) $this->get_data(), true) : null;
+        if (!is_array($stored)) {
+            return '';
+        }
+        if (!empty($stored[self::PASSWORD_KEY])) {
+            return (string) $stored[self::PASSWORD_KEY];
+        }
+        $legacy = (string) ($stored[self::LEGACY_PASSWORD_KEY] ?? '');
+        return $legacy === '' ? '' : \core\encryption::encrypt($legacy);
+    }
+
+    /**
+     * The passphrase of the signing certificate's private key, in plain text.
+     *
+     * Read from its encrypted copy; an element saved before the passphrase was encrypted, and not upgraded since,
+     * has it in plain text, which is read as it is. Only the PDF reads it: it never goes to a form or a browser.
+     *
+     * @return string the passphrase, empty when there is none
+     * @throws \moodle_exception encryption_decryptfailed when the site's key cannot decrypt it (a key replaced or lost)
+     */
+    public function get_signature_password(): string {
+        $stored = json_decode((string) $this->get_data(), true);
+        if (!is_array($stored)) {
+            return '';
+        }
+        if (!empty($stored[self::PASSWORD_KEY])) {
+            return \core\encryption::decrypt((string) $stored[self::PASSWORD_KEY]);
+        }
+        return (string) ($stored[self::LEGACY_PASSWORD_KEY] ?? '');
     }
 
     /**
@@ -276,7 +338,20 @@ class element extends \certificateelement_image\element {
                 'Reason' => $imageinfo->signaturereason,
                 'ContactInfo' => $imageinfo->signaturecontactinfo,
             ];
-            $pdf->setSignature('file://' . $location, '', $imageinfo->signaturepassword, '', 2, $info);
+            try {
+                $password = $this->get_signature_password();
+            } catch (\moodle_exception $e) {
+                // The site's key is missing or is not the one that encrypted the passphrase (a node whose secret
+                // directory differs, a database restored without its data directory). The certificate is already
+                // issued, so the PDF is drawn unsigned instead of failing; the administrator re-enters the passphrase.
+                debugging(
+                    'Digital signature element ' . $this->get_id() . ' left unsigned: its passphrase cannot be decrypted ('
+                        . $e->errorcode . '). Check that every web node and cron share $CFG->secretdataroot.',
+                    DEBUG_NORMAL
+                );
+                return;
+            }
+            $pdf->setSignature('file://' . $location, '', $password, '', 2, $info);
             $size = element_helper::calculate_image_size($file, [], $imageinfo->width, $imageinfo->height);
             $pdf->setSignatureAppearance($this->get_posx(), $this->get_posy(), $size['width'], $size['height']);
         }
@@ -291,7 +366,8 @@ class element extends \certificateelement_image\element {
         $record = parent::prepare_data_for_form();
         if (!empty($this->get_data())) {
             $dateinfo = json_decode($this->get_data());
-            $keys = ['signaturename', 'signaturepassword', 'signaturelocation', 'signaturereason', 'signaturecontactinfo'];
+            // Never the passphrase: the form leaves it empty, and an empty field keeps the stored one.
+            $keys = ['signaturename', 'signaturelocation', 'signaturereason', 'signaturecontactinfo'];
             foreach ($keys as $key) {
                 if (isset($dateinfo->$key)) {
                     $record->$key = $dateinfo->$key;

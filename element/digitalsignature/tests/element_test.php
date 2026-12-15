@@ -20,6 +20,8 @@ use advanced_testcase;
 use tool_certificate_generator;
 use core_text;
 use core\clock;
+use core_form\external\dynamic_form as dynamic_form_service;
+use tool_certificate\edit_element_form;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -32,6 +34,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  */
 #[Group('tool_certificate')]
 #[CoversClass(element::class)]
+#[CoversClass(edit_element_form::class)]
 final class element_test extends advanced_testcase {
     /** @var clock $clock */
     private readonly clock $clock;
@@ -72,6 +75,302 @@ final class element_test extends advanced_testcase {
         );
         $filecontents = $this->get_generator()->generate_pdf($certificate1, false, $issue);
         $this->assertGreaterThan(30000, core_text::strlen($filecontents, '8bit'));
+    }
+
+    /** @var string The passphrase of the fixture signature_encrypted.crt, whose private key it encrypts */
+    private const PASSPHRASE = 'Fixture passphrase & <test>';
+
+    /**
+     * Puts a file in the current user's draft area, as the file manager does.
+     *
+     * @param string|null $content the file's content, or null for an empty area
+     * @param string $filename the file's name
+     * @return int the draft item id
+     */
+    protected function draft_area(?string $content, string $filename = 'signature.crt'): int {
+        global $USER;
+        $draftid = file_get_unused_draft_itemid();
+        if ($content !== null) {
+            get_file_storage()->create_file_from_string([
+                'contextid' => \context_user::instance($USER->id)->id,
+                'component' => 'user',
+                'filearea' => 'draft',
+                'itemid' => $draftid,
+                'filepath' => '/',
+                'filename' => $filename,
+            ], $content);
+        }
+        return $draftid;
+    }
+
+    /**
+     * Submits the element's edit form as the browser does, through core's dynamic form service.
+     *
+     * @param array $formdata the posted fields
+     * @return array the service's answer
+     */
+    protected function submit_form(array $formdata): array {
+        $_POST['sesskey'] = sesskey();
+        $formdata += [
+            'sesskey' => sesskey(),
+            '_qf__tool_certificate_edit_element_form' => 1,
+            'name' => 'Signature',
+            'image' => $this->draft_area(null),
+            'signature' => $this->draft_area(null),
+            'signaturename' => 'Registrar',
+            'signaturelocation' => '',
+            'signaturereason' => '',
+            'signaturecontactinfo' => '',
+            'width' => 20,
+            'height' => 10,
+            'posx' => 10,
+            'posy' => 10,
+        ];
+        return dynamic_form_service::execute(edit_element_form::class, http_build_query($formdata, '', '&'));
+    }
+
+    /**
+     * The element's stored data, as the database holds it.
+     *
+     * @param int $id the element id
+     * @return array
+     */
+    protected function stored_data(int $id): array {
+        global $DB;
+        return json_decode((string) $DB->get_field('tool_certificate_elements', 'data', ['id' => $id]), true);
+    }
+
+    /**
+     * The passphrase is stored encrypted, never sent back to the form, kept when the field is left empty and
+     * replaced by a new one; the PDF is signed with it.
+     */
+    public function test_the_passphrase_is_stored_encrypted_and_never_returned(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $crt = file_get_contents(__DIR__ . '/fixtures/signature_encrypted.crt');
+
+        $result = $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signature' => $this->draft_area($crt),
+            'signaturepassword' => self::PASSPHRASE,
+        ]);
+        $this->assertTrue($result['submitted']);
+        // The answer to the browser carries no stored data, encrypted or not.
+        $this->assertStringNotContainsString('signaturepassword', $result['data']);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+
+        $stored = $this->stored_data($id);
+        $this->assertArrayNotHasKey('signaturepassword', $stored);
+        $this->assertNotEquals(self::PASSPHRASE, $stored['signaturepasswordencrypted']);
+        $this->assertSame(self::PASSPHRASE, \core\encryption::decrypt($stored['signaturepasswordencrypted']));
+        $this->assertStringNotContainsString(
+            json_encode(self::PASSPHRASE),
+            $DB->get_field('tool_certificate_elements', 'data', ['id' => $id])
+        );
+
+        // The edit form is filled from the stored data (the control: the name), never with the passphrase.
+        $element = \tool_certificate\element::instance($id);
+        $this->assertObjectNotHasProperty('signaturepassword', $element->prepare_data_for_form());
+        $form = dynamic_form_service::execute(edit_element_form::class, http_build_query(['id' => $id], '', '&'));
+        $this->assertStringContainsString('value="Registrar"', $form['html']);
+        $this->assertStringNotContainsString('Fixture passphrase', $form['html']);
+        $this->assertStringNotContainsString($stored['signaturepasswordencrypted'], $form['html']);
+
+        // The PDF is signed with the decrypted passphrase: the signature holds the signer's certificate.
+        preg_match('/-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----/s', $crt, $pem);
+        $der = base64_decode(preg_replace('/\s+/', '', $pem[1]));
+        $pdf = $this->get_generator()->generate_pdf($template, true);
+        $this->assertStringContainsString(bin2hex(substr($der, 0, 64)), $pdf);
+
+        // An empty field keeps the stored passphrase.
+        $this->submit_form(['id' => $id, 'signaturepassword' => '', 'signaturename' => 'Dean']);
+        $kept = $this->stored_data($id);
+        $this->assertSame('Dean', $kept['signaturename']);
+        $this->assertSame(self::PASSPHRASE, \core\encryption::decrypt($kept['signaturepasswordencrypted']));
+
+        // A new value replaces it.
+        $this->submit_form(['id' => $id, 'signaturepassword' => 'Another one']);
+        $replaced = $this->stored_data($id);
+        $this->assertSame('Another one', \core\encryption::decrypt($replaced['signaturepasswordencrypted']));
+        $this->assertSame('Another one', \tool_certificate\element::instance($id)->get_signature_password());
+    }
+
+    /**
+     * An element saved before the passphrase was encrypted still signs with its plain-text passphrase, and its first
+     * save encrypts it.
+     */
+    public function test_a_legacy_plain_text_passphrase_is_still_read(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $element = $this->get_generator()->create_element($pageid, 'digitalsignature');
+        $DB->set_field('tool_certificate_elements', 'data', json_encode([
+            'signaturename' => 'Registrar',
+            'signaturepassword' => self::PASSPHRASE,
+            'width' => 20,
+            'height' => 10,
+        ]), ['id' => $element->get_id()]);
+
+        $legacy = \tool_certificate\element::instance($element->get_id());
+        $this->assertSame(self::PASSPHRASE, $legacy->get_signature_password());
+        $this->assertObjectNotHasProperty('signaturepassword', $legacy->prepare_data_for_form());
+
+        // Saved with the field left empty, the legacy passphrase is kept, now encrypted.
+        $this->submit_form(['id' => $element->get_id(), 'signaturepassword' => '']);
+        $stored = $this->stored_data($element->get_id());
+        $this->assertArrayNotHasKey('signaturepassword', $stored);
+        $this->assertSame(self::PASSPHRASE, \core\encryption::decrypt($stored['signaturepasswordencrypted']));
+    }
+
+    /**
+     * A passphrase the site's key cannot decrypt (a node whose secret directory differs, a database restored without
+     * its data directory) leaves the PDF unsigned, with the image drawn and a debugging message, and fails nothing.
+     */
+    public function test_an_undecryptable_passphrase_leaves_the_pdf_unsigned(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $crt = file_get_contents(__DIR__ . '/fixtures/signature_encrypted.crt');
+        $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signature' => $this->draft_area($crt),
+            'signaturepassword' => self::PASSPHRASE,
+        ]);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+        preg_match('/-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----/s', $crt, $pem);
+        $signer = bin2hex(substr(base64_decode(preg_replace('/\s+/', '', $pem[1])), 0, 64));
+
+        // Control: with the key that encrypted it, the PDF carries the signer's certificate.
+        $this->assertStringContainsString($signer, $this->get_generator()->generate_pdf($template, true));
+        $this->assertDebuggingNotCalled();
+
+        // The stored value no longer decrypts.
+        $stored = $this->stored_data($id);
+        $stored['signaturepasswordencrypted'] = substr($stored['signaturepasswordencrypted'], 0, -8) . 'AAAAAAAA';
+        $DB->set_field('tool_certificate_elements', 'data', json_encode($stored), ['id' => $id]);
+        $element = \tool_certificate\element::instance($id);
+        try {
+            $element->get_signature_password();
+            $this->fail('The corrupted passphrase was decrypted');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('encryption_decryptfailed', $e->errorcode);
+        }
+
+        $pdf = $this->get_generator()->generate_pdf($template, true);
+        $this->assertStringStartsWith('%PDF', $pdf);
+        $this->assertStringNotContainsString($signer, $pdf);
+        $this->assertDebuggingCalled();
+        $this->assertSame($stored, $this->stored_data($id));
+    }
+
+    /**
+     * The editor's export of the element, which feeds the template page, carries no stored data: the encrypted
+     * passphrase has no reader there.
+     */
+    public function test_the_editor_export_carries_no_stored_data(): void {
+        global $DB, $PAGE;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signaturepassword' => self::PASSPHRASE,
+        ]);
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['pageid' => $pageid, 'element' => 'digitalsignature']);
+        $blob = $this->stored_data($id)['signaturepasswordencrypted'];
+
+        // The control: the blob is stored, and the export still carries what the editor draws.
+        $this->assertNotEmpty($blob);
+        $exported = \tool_certificate\element::instance($id)->get_exporter()->export($PAGE->get_renderer('core'));
+        $this->assertSame($id, (int) $exported->id);
+        $this->assertSame('Signature', $exported->name);
+        $this->assertNotEmpty($exported->elementtype);
+        $this->assertSame('', $exported->data);
+        $this->assertStringNotContainsString($blob, json_encode($exported));
+    }
+
+    /**
+     * A duplicated template keeps the encrypted passphrase, which still decrypts.
+     */
+    public function test_a_duplicate_keeps_the_encrypted_passphrase(): void {
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $this->submit_form([
+            'pageid' => $pageid,
+            'element' => 'digitalsignature',
+            'signaturepassword' => self::PASSPHRASE,
+        ]);
+
+        // Read again: the template remembers the pages it had when created, none.
+        $copy = \tool_certificate\template::instance($template->get_id())->duplicate();
+        $elements = [];
+        foreach ($copy->get_pages() as $page) {
+            $elements = array_merge($elements, array_values($page->get_elements()));
+        }
+        $this->assertCount(1, $elements);
+        $this->assertArrayNotHasKey('signaturepassword', $this->stored_data($elements[0]->get_id()));
+        $this->assertSame(self::PASSPHRASE, $elements[0]->get_signature_password());
+    }
+
+    /**
+     * The save keeps one image and one signature file, whatever the draft areas hold: the file managers' bounds are
+     * the save's too, so a request that skips the form stores no more.
+     */
+    public function test_the_save_keeps_one_file_per_area(): void {
+        global $USER;
+        $this->setAdminUser();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_generator()->create_page($template)->get_id();
+        $fill = function (string $extension): int {
+            global $USER;
+            $draftid = $this->draft_area('first', 'a.' . $extension);
+            foreach (['b', 'c'] as $name) {
+                get_file_storage()->create_file_from_string([
+                    'contextid' => \context_user::instance($USER->id)->id,
+                    'component' => 'user',
+                    'filearea' => 'draft',
+                    'itemid' => $draftid,
+                    'filepath' => '/',
+                    'filename' => $name . '.' . $extension,
+                ], $name);
+            }
+            return $draftid;
+        };
+        $image = $fill('png');
+        $signature = $fill('crt');
+        // The precondition: each draft holds three files.
+        $usercontextid = \context_user::instance($USER->id)->id;
+        $this->assertCount(3, get_file_storage()->get_area_files($usercontextid, 'user', 'draft', $image, 'id', false));
+        $this->assertCount(3, get_file_storage()->get_area_files($usercontextid, 'user', 'draft', $signature, 'id', false));
+
+        $element = $this->get_generator()->create_element($pageid, 'digitalsignature', [
+            'name' => 'Signature',
+            'image' => $image,
+            'signature' => $signature,
+            'signaturename' => '',
+            'signaturelocation' => '',
+            'signaturereason' => '',
+            'signaturecontactinfo' => '',
+            'width' => 20,
+            'height' => 10,
+            'posx' => 10,
+            'posy' => 10,
+        ]);
+
+        $contextid = $template->get_context()->id;
+        foreach (['element', 'elementaux'] as $area) {
+            $stored = get_file_storage()->get_area_files($contextid, 'tool_certificate', $area, $element->get_id(), 'id', false);
+            // One file is kept (the control: the save does store), never the three.
+            $this->assertCount(1, $stored, $area);
+        }
     }
 
     /**

@@ -49,23 +49,47 @@ class issues extends external_api {
      * @param int $issueid The issue id.
      */
     public static function revoke_issue($issueid) {
-        global $DB;
-
         $params = self::validate_parameters(self::revoke_issue_parameters(), ['id' => $issueid]);
+        // The system context: validating the issue's course would run require_login() on it, which lets a teacher
+        // whose enrolment lapsed in as a guest. The plugin's own rule decides, in the issue's context.
+        self::validate_context(\context_system::instance());
 
-        $issue = $DB->get_record('tool_certificate_issues', ['id' => $params['id']], '*', MUST_EXIST);
+        $issue = self::get_issue_allowed((int) $params['id']);
         $template = \tool_certificate\template::instance($issue->templateid);
-
-        // Make sure the user has the required capabilities.
-        $context = \context_course::instance($issue->courseid, IGNORE_MISSING) ?: $template->get_context();
-        self::validate_context($context);
-
-        if (!$template->can_revoke($issue->userid, $context)) {
-            throw new \required_capability_exception($template->get_context(), 'tool/certificate:issue', 'nopermissions', 'error');
+        if (!$template->can_revoke((int) $issue->userid, $template->get_issue_context($issue))) {
+            throw self::issue_not_allowed();
         }
 
         // Delete the issue.
-        $template->revoke_issue($issueid);
+        $template->revoke_issue($issue->id);
+    }
+
+    /**
+     * Loads the issue a service was asked about.
+     *
+     * @param int $issueid the posted issue id
+     * @return \stdClass the row of tool_certificate_issues
+     * @throws \required_capability_exception the answer of a refused issue when there is no such issue, so the
+     *     services tell nobody which ids exist
+     */
+    protected static function get_issue_allowed(int $issueid): \stdClass {
+        global $DB;
+        $issue = $issueid > 0 ? $DB->get_record('tool_certificate_issues', ['id' => $issueid]) : false;
+        if (!$issue) {
+            throw self::issue_not_allowed();
+        }
+        return $issue;
+    }
+
+    /**
+     * The one answer for an issue the caller may not change and for an issue that does not exist.
+     *
+     * In the system context, so the answer's link names no course of the issue.
+     *
+     * @return \required_capability_exception
+     */
+    protected static function issue_not_allowed(): \required_capability_exception {
+        return new \required_capability_exception(\context_system::instance(), 'tool/certificate:issue', 'nopermissions', 'error');
     }
 
     /**
@@ -96,24 +120,17 @@ class issues extends external_api {
      * @param int $issueid The issue id.
      */
     public static function regenerate_issue_file($issueid) {
-        global $DB;
-
         $params = self::validate_parameters(self::regenerate_issue_file_parameters(), ['id' => $issueid]);
+        // The system context, as in revoke_issue(): the plugin's own rule decides, in the issue's context.
+        self::validate_context(\context_system::instance());
 
-        $issue = $DB->get_record('tool_certificate_issues', ['id' => $params['id']], '*', MUST_EXIST);
-
-        $template = \tool_certificate\template::instance($issue->templateid);
-
-        // Make sure the user has the required capabilities.
-        $context = $template->get_issue_context($issue);
-        self::validate_context($context);
-
+        $issue = self::get_issue_allowed((int) $params['id']);
         if (!\tool_certificate\template::can_regenerate_issue($issue)) {
-            throw new \required_capability_exception($context, 'tool/certificate:issue', 'nopermissions', 'error');
+            throw self::issue_not_allowed();
         }
 
         // Regenerate the issue file.
-        $template->create_issue_file($issue, true);
+        \tool_certificate\template::instance($issue->templateid)->create_issue_file($issue, true);
     }
 
     /**

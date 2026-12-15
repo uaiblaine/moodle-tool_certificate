@@ -24,7 +24,47 @@
   visibility. A field an element already prints stays
 - A regeneration reads the issue's data again before it builds the PDF and writes back only that column: a task that
   loaded the issue before a privacy erasure no longer brings the erased values back
+- Digital signature element: the passphrase of the signing key is stored encrypted (`\core\encryption`) and is never
+  sent back to the form or to the browser; the field is empty on edit, and left empty it keeps the stored passphrase.
+  The upgrade to 2026121404 encrypts the passphrases stored in plain text; one not yet encrypted is still read. The
+  signing certificate file, which holds the private key, is no longer served by `pluginfile.php`; a template manager
+  who edits the element still gets the file in their own draft area (they can replace it anyway). The element form's
+  answer and the template editor's export no longer carry the element's stored settings. A passphrase the site's
+  key cannot decrypt (a node with its own secret directory, a database restored without its data directory) leaves
+  the PDF unsigned, with a debugging message, instead of failing the PDF after the issue was stored; the README says
+  the secret directory must be shared by every node
+- Verification codes take every random character from PHP's cryptographic generator (`random_int()`), in the same
+  shape, so every code issued before stays valid. The verification page is not rate limited: Moodle has no request
+  limiter a plugin can use, and the README says how a site limits it in front of Moodle
+- Issuing, regenerating and revoking in a course asks for an active way into the course besides the capability: a
+  teacher whose enrolment is suspended or ended keeps the course role, and a course open to guests without a password
+  let them in. The revoke and regenerate web services validate the system context, as the renew form does, instead of
+  logging the caller into the issue's course
+- Reading certificates in a course asks for the same active way into the course as issuing: a teacher whose enrolment
+  is suspended or ended no longer opens a learner's certificate page, lists the course's issues in the course
+  certificate activity's report, or lists templates there (`can_view_issue()`, `can_view_list()`,
+  `can_view_all_certificates()` and `can_view_templates_in_context()` in a course context or below). A holder's own
+  certificate, the verify capability and the site and category contexts are unchanged
+- The renew form and the revoke and regenerate web services answer an issue id that names no issue as they answer an
+  issue the user may not change, so they tell nobody which ids exist; the renew form refuses a request naming more than
+  1000 issues before reading any
+- Deleting a user's data through the privacy API, and deleting a course, also delete the custom field values stored with
+  each issue (the course name, the grade and the other certificate fields), as revoking does; the export carries each
+  issue's PDF, and the metadata names the custom field and file subsystems
+- The certificate page answers "Not found" alike for a preview of a missing template and of one the user does not
+  manage (a missing one showed a database error, a refused one a blank page), and reads an unknown code without a PHP
+  warning
+- Capabilities declare their risks: `manage` and `image` XSS and configuration, `issue` personal data and spam,
+  `viewallcertificates` personal data
+- A certificate whose PDF fails midway no longer leaves the rest of the request in the certificate's language, nor a
+  Workplace tenant's configuration pushed
+- Digital signature element: the save keeps at most one image and one signature file, in no subfolder and within the
+  course's size limit, as the form's file managers allow (the draft save enforces the number of files, their size
+  and subfolders, not the accepted file types); a request that skipped the form stored every file of its draft areas
+- The Marketplace release workflow pins the called workflow to a commit and declares read-only permissions
 ### Fixed
+- Paragraph element: a preview that carries an unsaved issue (the course certificate activity's preview) prints the
+  values that issue holds, as the fields element does; it printed each field's preview value
 - A list in a box too narrow for its indents no longer makes the PDF add pages until the server runs out of memory:
   every element that prints a text (a text-area field of the dynamic fields element, a user's profile field, the
   text element) prints such a list as lines, as the paragraph element already did. A box needs two indents more than

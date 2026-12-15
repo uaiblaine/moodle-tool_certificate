@@ -61,9 +61,13 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $collection = new collection('tool_certificate');
         $newcollection = provider::get_metadata($collection);
         $itemcollection = $newcollection->get_collection();
-        $this->assertCount(1, $itemcollection);
+        $this->assertCount(3, $itemcollection);
+        $this->assertEquals(
+            ['tool_certificate_issues', 'core_customfield', 'core_files'],
+            array_map(fn($item) => $item->get_name(), $itemcollection)
+        );
 
-        $table = array_pop($itemcollection);
+        $table = reset($itemcollection);
         $this->assertEquals('tool_certificate_issues', $table->get_name());
         $this->assertEquals('privacy:metadata:tool_certificate:issues', $table->get_summary());
 
@@ -318,5 +322,128 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $userlist1 = new \core_privacy\local\request\userlist($systemcontext, $component);
         provider::get_users_in_context($userlist1);
         $this->assertCount(0, $userlist1);
+    }
+
+    /**
+     * The custom field values stored with a user's issues, as the issue's custom field data.
+     *
+     * @param int $userid the user
+     * @return int the number of stored values
+     */
+    protected function count_issue_field_data(int $userid): int {
+        global $DB;
+        return $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {customfield_data} d
+               JOIN {customfield_field} f ON f.id = d.fieldid
+               JOIN {customfield_category} c ON c.id = f.categoryid
+               JOIN {tool_certificate_issues} i ON i.id = d.instanceid
+              WHERE c.component = :component AND c.area = :area AND i.userid = :userid",
+            ['component' => 'tool_certificate', 'area' => 'issue', 'userid' => $userid]
+        );
+    }
+
+    /**
+     * The custom field values of the issues no longer kept, by issue id.
+     *
+     * @param array $issueids the ids of issues already deleted
+     * @return int the number of their stored values left behind
+     */
+    protected function count_orphan_field_data(array $issueids): int {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal($issueids, SQL_PARAMS_NAMED);
+        return $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {customfield_data} d
+               JOIN {customfield_field} f ON f.id = d.fieldid
+               JOIN {customfield_category} c ON c.id = f.categoryid
+              WHERE c.component = :component AND c.area = :area AND d.instanceid $insql",
+            ['component' => 'tool_certificate', 'area' => 'issue'] + $params
+        );
+    }
+
+    /**
+     * The stored PDFs of a user's issues.
+     *
+     * @param array $issueids the issue ids
+     * @return int the number of files
+     */
+    protected function count_issue_files(array $issueids): int {
+        $fs = get_file_storage();
+        $count = 0;
+        foreach ($issueids as $issueid) {
+            $files = $fs->get_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issueid, '', false);
+            $count += count($files);
+        }
+        return $count;
+    }
+
+    /**
+     * Every deletion of the privacy API removes the custom field values stored with the issues and their PDFs, and
+     * only those of the users it was asked about.
+     */
+    public function test_deletion_removes_the_issue_field_data_and_files(): void {
+        \tool_certificate\customfield\issue_handler::create()->ensure_field_exists('coursefullname', 'text', 'Course', true);
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Site template']);
+        $users = [];
+        $issueids = [];
+        foreach (['one', 'two', 'three', 'four'] as $name) {
+            $users[$name] = $this->getDataGenerator()->create_user();
+            $issueids[$name] = $template->issue_certificate($users[$name]->id, null, ['coursefullname' => 'Course ' . $name]);
+            // The precondition: each issue stored its value and its PDF.
+            $this->assertEquals(1, $this->count_issue_field_data((int) $users[$name]->id));
+            $this->assertEquals(1, $this->count_issue_files([$issueids[$name]]));
+        }
+        $system = \context_system::instance();
+
+        provider::delete_data_for_user(
+            new \core_privacy\local\request\approved_contextlist($users['one'], 'tool_certificate', [$system->id])
+        );
+        $this->assertEquals(0, $this->count_orphan_field_data([$issueids['one']]));
+        $this->assertEquals(0, $this->count_issue_files([$issueids['one']]));
+        // Control: the other users' values and files stay.
+        $this->assertEquals(1, $this->count_issue_field_data((int) $users['two']->id));
+        $this->assertEquals(1, $this->count_issue_files([$issueids['two']]));
+
+        provider::delete_data_for_users(
+            new approved_userlist($system, 'tool_certificate', [$users['two']->id])
+        );
+        $this->assertEquals(0, $this->count_orphan_field_data([$issueids['two']]));
+        $this->assertEquals(0, $this->count_issue_files([$issueids['two']]));
+        $this->assertEquals(1, $this->count_issue_field_data((int) $users['three']->id));
+
+        provider::delete_data_for_all_users_in_context($system);
+        $this->assertEquals(0, $this->count_orphan_field_data(array_values($issueids)));
+        $this->assertEquals(0, $this->count_issue_files(array_values($issueids)));
+        // The fields themselves are the site's configuration, not personal data: they stay.
+        $this->assertNotNull(\tool_certificate\customfield\issue_handler::create()->find_field_by_shortname('coursefullname'));
+    }
+
+    /**
+     * The export carries the PDF of each issue beside its data.
+     */
+    public function test_export_includes_the_issue_pdf(): void {
+        global $DB;
+        $template = $this->certgenerator->create_template((object) ['name' => 'Site template']);
+        // A page, so the issue's PDF has content; read again, as the template remembers the pages it had.
+        $this->certgenerator->create_page($template);
+        $template = \tool_certificate\template::instance($template->get_id());
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $issueid = $template->issue_certificate($user->id);
+        $template->issue_certificate($other->id);
+        $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueid]);
+
+        $context = \context_user::instance($user->id);
+        $this->export_context_data_for_user($user->id, $context, 'tool_certificate');
+
+        /** @var \core_privacy\tests\request\content_writer $writer */
+        $writer = writer::with_context($context);
+        $path = [get_string('certificates', 'tool_certificate'), $template->get_name()];
+        $this->assertEquals($issue->code, $writer->get_data($path)->code);
+        $files = $writer->get_files($path);
+        $this->assertSame([$issue->code . '.pdf'], array_keys($files));
+        $this->assertStringStartsWith('%PDF', reset($files)->get_content());
     }
 }

@@ -61,8 +61,8 @@ final class variable {
      * @param string $key the key, matching {@see self::KEY_PATTERN}
      * @param string $label the label shown to template authors, plain text (not escaped for HTML)
      * @param string $group the label of the group the variable is listed under, plain text
-     * @param callable $resolver reads the plain-text value from ($user, $issue, $preview, $format); $issue is null
-     *     in a preview, and $format is '' for the default or one of $formats
+     * @param callable $resolver reads the plain-text value from ($user, $issue, $preview, $format); in a preview
+     *     $issue is null or the unsaved issue the preview carries, and $format is '' for the default or one of $formats
      * @param array $formats format names the variable accepts, mapped to an example of each (empty for none)
      * @param bool $listed whether template authors may choose the variable: an unlisted one is neither offered nor
      *     accepted in a text being saved, and still prints where a saved text names it, as the element it comes from
@@ -159,7 +159,7 @@ final class variable {
      * in the default format, so an issued certificate never loses the value.
      *
      * @param \stdClass $user the user the certificate is for
-     * @param \stdClass|null $issue the issue, or null in a preview
+     * @param \stdClass|null $issue the issue; in a preview, null or the unsaved issue the preview carries
      * @param bool $preview whether this is a preview
      * @param string $format a format name, or '' for the default
      * @return string the value, as plain text
@@ -184,7 +184,7 @@ final class variable {
      * Reads a rich value as HTML. The caller cleans it before printing it.
      *
      * @param \stdClass $user the user the certificate is for
-     * @param \stdClass|null $issue the issue, or null in a preview
+     * @param \stdClass|null $issue the issue; in a preview, null or the unsaved issue the preview carries
      * @param bool $preview whether this is a preview
      * @return string the HTML, not cleaned
      */

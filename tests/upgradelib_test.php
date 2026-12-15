@@ -39,6 +39,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversFunction('tool_certificate_delete_certificates_with_missing_context')]
 #[CoversFunction('tool_certificate_delete_orphaned_issue_files')]
 #[CoversFunction('tool_certificate_fix_orphaned_template_element_files')]
+#[CoversFunction('tool_certificate_upgrade_encrypt_signature_passwords')]
 final class upgradelib_test extends advanced_testcase {
     /** @var string */
     protected $temptable = null;
@@ -397,5 +398,44 @@ final class upgradelib_test extends advanced_testcase {
             false
         );
         $this->assertEquals($file3content, reset($imageelementfiles)->get_content());
+    }
+
+    /**
+     * The upgrade encrypts every plain-text passphrase of a digital signature element, and nothing else.
+     */
+    public function test_tool_certificate_upgrade_encrypt_signature_passwords(): void {
+        global $DB;
+        $this->resetAfterTest();
+        /** @var \tool_certificate_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('tool_certificate');
+        $template = $generator->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $generator->create_page($template)->get_id();
+        $legacy = ['signaturename' => 'Registrar', 'signaturepassword' => 'Plain & <old>', 'width' => 20, 'height' => 10];
+        $signed = $generator->create_element($pageid, 'digitalsignature')->get_id();
+        $DB->set_field('tool_certificate_elements', 'data', json_encode($legacy), ['id' => $signed]);
+        $empty = $generator->create_element($pageid, 'digitalsignature')->get_id();
+        $nopassphrase = json_encode(['signaturename' => 'Dean', 'signaturepassword' => '', 'width' => 20, 'height' => 10]);
+        $DB->set_field('tool_certificate_elements', 'data', $nopassphrase, ['id' => $empty]);
+        // Another element type whose data happens to carry the key is not this element's to change.
+        $other = $generator->create_element($pageid, 'text')->get_id();
+        $DB->set_field('tool_certificate_elements', 'data', json_encode(['signaturepassword' => 'Not mine']), ['id' => $other]);
+        $otherdata = $DB->get_field('tool_certificate_elements', 'data', ['id' => $other]);
+
+        tool_certificate_upgrade_encrypt_signature_passwords();
+
+        $stored = json_decode($DB->get_field('tool_certificate_elements', 'data', ['id' => $signed]), true);
+        $this->assertArrayNotHasKey('signaturepassword', $stored);
+        $this->assertSame('Plain & <old>', \core\encryption::decrypt($stored['signaturepasswordencrypted']));
+        $this->assertSame('Registrar', $stored['signaturename']);
+        $this->assertSame('Plain & <old>', \tool_certificate\element::instance($signed)->get_signature_password());
+        // An empty passphrase leaves nothing to encrypt; the empty key goes.
+        $stored = json_decode($DB->get_field('tool_certificate_elements', 'data', ['id' => $empty]), true);
+        $this->assertSame(['signaturename' => 'Dean', 'width' => 20, 'height' => 10], $stored);
+        $this->assertSame($otherdata, $DB->get_field('tool_certificate_elements', 'data', ['id' => $other]));
+
+        // A second run changes nothing.
+        $before = $DB->get_records_menu('tool_certificate_elements', null, 'id', 'id, data');
+        tool_certificate_upgrade_encrypt_signature_passwords();
+        $this->assertSame($before, $DB->get_records_menu('tool_certificate_elements', null, 'id', 'id, data'));
     }
 }

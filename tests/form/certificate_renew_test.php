@@ -212,4 +212,88 @@ final class certificate_renew_test extends \advanced_testcase {
         }
         $this->assertEquals(0, $DB->count_records('task_adhoc', ['classname' => '\\' . regenerate_certificates::class]));
     }
+
+    /**
+     * Opens the course to guests without a password and suspends the teacher's enrolment: the teacher keeps the
+     * course role, and core lets them in as a guest.
+     */
+    protected function lapse_the_teacher_in_a_guest_open_course(): void {
+        global $DB;
+        $guest = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        enrol_get_plugin('guest')->update_status($guest, ENROL_INSTANCE_ENABLED);
+        $this->assertSame('', (string) $guest->password);
+        $manual = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $this->teacher->id, ENROL_USER_SUSPENDED);
+    }
+
+    /**
+     * A teacher whose enrolment is suspended, in a course open to guests without a password, regenerates nothing of
+     * the course, though the course role and core's guest access both still answer yes.
+     */
+    public function test_a_lapsed_teacher_in_a_guest_open_course_regenerates_nothing(): void {
+        global $DB;
+        $this->lapse_the_teacher_in_a_guest_open_course();
+        $this->setUser($this->teacher);
+        $coursecontext = context_course::instance($this->course->id);
+        // The convenient facts: the role outlives the enrolment, and core lets the teacher in as a guest.
+        $this->assertTrue(has_capability('tool/certificate:issue', $coursecontext));
+        $this->assertTrue(can_access_course($this->course));
+        $enrolments = $DB->count_records('user_enrolments', ['userid' => $this->teacher->id]);
+        $ownfile = $this->file_id($this->ownissue);
+
+        $this->assert_refused(['actiontype' => 'regeneratesingleuser', 'issueids' => $this->ownissue->id]);
+        $this->assert_refused(['actiontype' => 'regenerateselectedusers', 'issueids' => $this->ownissue->id]);
+        $this->assert_refused(['actiontype' => 'regenerateall', 'templateid' => $this->owntemplate->get_id()]);
+        $this->assertSame($ownfile, $this->file_id($this->ownissue));
+        $this->assertEquals($enrolments, $DB->count_records('user_enrolments', ['userid' => $this->teacher->id]));
+
+        // Control: the enrolment active again, the same request regenerates the issue.
+        $manual = $DB->get_record('enrol', ['courseid' => $this->course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $this->teacher->id, ENROL_USER_ACTIVE);
+        $this->setUser($this->teacher);
+        $this->assertTrue($this->submit(['actiontype' => 'regeneratesingleuser', 'issueids' => $this->ownissue->id])['submitted']);
+        $this->assertNotSame($ownfile, $this->file_id($this->ownissue));
+    }
+
+    /**
+     * An issue id that names no issue gets the answer of an issue the user may not regenerate, so the form tells
+     * nobody which ids exist.
+     */
+    public function test_a_missing_issue_answers_as_a_refused_one(): void {
+        global $DB;
+        $this->setUser($this->teacher);
+        $missing = (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_certificate_issues}') + 100;
+        $foreignfile = $this->file_id($this->foreignissue);
+
+        $this->assert_refused(['actiontype' => 'regeneratesingleuser', 'issueids' => $missing]);
+        $this->assert_refused(['actiontype' => 'regeneratesingleuser', 'issueids' => $this->foreignissue->id]);
+        $this->assert_refused(['actiontype' => 'regenerateselectedusers', 'issueids' => $this->ownissue->id . ',' . $missing]);
+        $this->assertSame($foreignfile, $this->file_id($this->foreignissue));
+
+        // Control: the teacher's own issue alone is queued.
+        $this->submit(['actiontype' => 'regenerateselectedusers', 'issueids' => $this->ownissue->id]);
+        $this->assertEquals(1, $DB->count_records('task_adhoc', ['classname' => '\\' . regenerate_certificates::class]));
+    }
+
+    /**
+     * A request naming more issue ids than the bound is refused before any issue is read or anything queued; a
+     * request at the bound is read.
+     */
+    public function test_too_many_issue_ids_are_refused(): void {
+        global $DB;
+        $this->setUser($this->teacher);
+        $toomany = implode(',', array_fill(0, certificate_renew::MAX_ISSUES + 1, $this->ownissue->id));
+        try {
+            $this->submit(['actiontype' => 'regenerateselectedusers', 'issueids' => $toomany]);
+            $this->fail('The renew form accepted more issue ids than its bound');
+        } catch (\moodle_exception $e) {
+            $this->assertEquals('toomanyissues', $e->errorcode);
+        }
+        $this->assertEquals(0, $DB->count_records('task_adhoc', ['classname' => '\\' . regenerate_certificates::class]));
+
+        // Control: as many ids as the bound allows (the same issue, named again) are read and queued.
+        $atbound = implode(',', array_fill(0, certificate_renew::MAX_ISSUES, $this->ownissue->id));
+        $this->assertTrue($this->submit(['actiontype' => 'regenerateselectedusers', 'issueids' => $atbound])['submitted']);
+        $this->assertEquals(1, $DB->count_records('task_adhoc', ['classname' => '\\' . regenerate_certificates::class]));
+    }
 }

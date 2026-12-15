@@ -156,4 +156,62 @@ final class permission_test extends advanced_testcase {
         $this->assertCount(2, $visibletemplates);
         $this->assertArrayNotHasKey($this->template1->get_id(), $visibletemplates);
     }
+
+    /**
+     * A teacher whose enrolment is suspended, in a course open to guests without a password, reads no certificate
+     * of the course through the readers; the learner's own certificate and the site level stay as they were.
+     */
+    public function test_the_readers_refuse_a_lapsed_teacher_in_a_guest_open_course(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+        $coursecontext = context_course::instance($this->course1->id);
+        $teacher = $generator->create_and_enrol($this->course1, 'editingteacher');
+        $learner = $generator->create_and_enrol($this->course1, 'student');
+        $issue = $this->get_generator()->issue($this->template1, $learner, null, [], 'tool_certificate', (int) $this->course1->id);
+        $guest = $DB->get_record('enrol', ['courseid' => $this->course1->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        enrol_get_plugin('guest')->update_status($guest, ENROL_INSTANCE_ENABLED);
+        $manual = $DB->get_record('enrol', ['courseid' => $this->course1->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_SUSPENDED);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $learner->id, ENROL_USER_SUSPENDED);
+
+        $this->setUser($teacher);
+        // The convenient facts: the role outlives the enrolment, and core lets the teacher in as a guest.
+        $this->assertTrue(has_capability('tool/certificate:issue', $coursecontext));
+        $this->assertTrue(has_capability('tool/certificate:viewallcertificates', $coursecontext));
+        $this->assertTrue(can_access_course($this->course1));
+        $this->assertFalse(\tool_certificate\permission::enters_course($coursecontext));
+
+        $this->assertFalse(\tool_certificate\permission::can_view_issue($this->template1, $issue, $coursecontext));
+        $this->assertFalse(\tool_certificate\permission::can_view_list((int) $learner->id, $coursecontext));
+        $this->assertFalse(\tool_certificate\permission::can_view_all_certificates($coursecontext));
+        $this->assertFalse(\tool_certificate\permission::can_view_templates_in_context($coursecontext));
+
+        // The learner's own certificate stays readable by its holder, whatever the state of their enrolment.
+        $this->setUser($learner);
+        $this->assertTrue(\tool_certificate\permission::can_view_issue($this->template1, $issue, $coursecontext));
+        $this->assertTrue(\tool_certificate\permission::can_view_list((int) $learner->id, $coursecontext));
+
+        // Control: the enrolment active again, the same calls answer yes.
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_ACTIVE);
+        $this->setUser($teacher);
+        $this->assertTrue(\tool_certificate\permission::enters_course($coursecontext));
+        $this->assertTrue(\tool_certificate\permission::can_view_issue($this->template1, $issue, $coursecontext));
+        $this->assertTrue(\tool_certificate\permission::can_view_list((int) $learner->id, $coursecontext));
+        $this->assertTrue(\tool_certificate\permission::can_view_all_certificates($coursecontext));
+        $this->assertTrue(\tool_certificate\permission::can_view_templates_in_context($coursecontext));
+    }
+
+    /**
+     * The readers' course rule leaves the site level alone: a role held in the system context reads there with no
+     * enrolment anywhere.
+     */
+    public function test_the_readers_at_the_site_level_need_no_enrolment(): void {
+        $manager = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->role_assign('manager', $manager->id, context_system::instance());
+        $this->setUser($manager);
+        $this->assertTrue(\tool_certificate\permission::can_view_all_certificates(context_system::instance()));
+        $this->assertTrue(\tool_certificate\permission::can_view_templates_in_context(context_system::instance()));
+        $this->assertTrue(\tool_certificate\permission::can_view_list((int) $manager->id + 1, context_system::instance()));
+        $this->assertTrue(\tool_certificate\permission::enters_course(context_system::instance()));
+    }
 }

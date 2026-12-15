@@ -55,13 +55,40 @@ class permission {
     }
 
     /**
-     * If a user can manage this template.
+     * If the current user may issue certificates in a context: issue, regenerate and revoke them, and notify their
+     * holders.
+     *
+     * In a course, or below it, the user must also enter the course as staff ({@see self::enters_course()}): the course
+     * role that grants the capability outlives a suspended or ended enrolment.
      *
      * @param \context $context
      * @return bool
      */
     public static function can_issue_to_anybody(\context $context): bool {
-        return has_capability('tool/certificate:issue', $context);
+        return has_capability('tool/certificate:issue', $context) && self::enters_course($context);
+    }
+
+    /**
+     * Whether the current user has an active way into the course of a context: the course is visible to them, and
+     * they view it without an enrolment (moodle/course:view: a manager, an administrator) or hold an active enrolment
+     * in it. A context above every course has no enrolment that could lapse, so it answers yes.
+     *
+     * Not can_access_course(): for a user without an active enrolment it grants temporary guest access wherever a
+     * guest method needs no password, and the role a lapsed enrolment left behind then answers the capability.
+     *
+     * @param \context $context the context the decision is about
+     * @return bool
+     */
+    public static function enters_course(\context $context): bool {
+        $coursecontext = $context->get_course_context(false);
+        if (!$coursecontext || (int) $coursecontext->instanceid === (int) SITEID) {
+            return true;
+        }
+        $course = get_course((int) $coursecontext->instanceid);
+        if (!$course->visible && !has_capability('moodle/course:viewhiddencourses', $coursecontext)) {
+            return false;
+        }
+        return is_viewing($coursecontext) || is_enrolled($coursecontext, null, '', true);
     }
 
     /**
@@ -203,6 +230,8 @@ class permission {
     /**
      * If current user can view the templates in the given context
      *
+     * In a course, or below it, only a user who enters the course ({@see self::enters_course()}) does.
+     *
      * @param \context $context
      * @return bool
      */
@@ -219,14 +248,14 @@ class permission {
         }
         return has_any_capability(['tool/certificate:issue',
             'tool/certificate:manage',
-            'tool/certificate:viewallcertificates', ], $context);
+            'tool/certificate:viewallcertificates', ], $context) && self::enters_course($context);
     }
 
     /**
      * If current user can view list of certificates
      *
-     * If $context is course context, we assume that we already called require_login()
-     * and user actually has access to the course.
+     * In a course, or below it, the capability answers only for a user who enters the course
+     * ({@see self::enters_course()}); the holder of the certificates and the organisation's manager are not asked.
      *
      * @param int $userid The id of user which certificates were issued for.
      * @param \context|null $context
@@ -253,6 +282,7 @@ class permission {
             }
         }
         return (has_any_capability(['tool/certificate:viewallcertificates', 'tool/certificate:issue'], $context) &&
+                self::enters_course($context) &&
                 !self::is_user_hidden_by_tenancy($userid));
     }
 
@@ -267,8 +297,8 @@ class permission {
     /**
      * Can view all certificates
      *
-     * If $context is course context, we assume that we already called require_login()
-     * and user actually has access to the course.
+     * In a course, or below it, the capability answers only for a user who enters the course
+     * ({@see self::enters_course()}): the course role outlives a suspended or ended enrolment.
      *
      * @param \context|null $context
      * @return bool
@@ -283,11 +313,15 @@ class permission {
         ) {
             return false;
         }
-        return has_capability('tool/certificate:viewallcertificates', $context);
+        return has_capability('tool/certificate:viewallcertificates', $context) && self::enters_course($context);
     }
 
     /**
      * If current user can view an issued certificate
+     *
+     * The holder reads their own certificate and the organisation's manager their reports'. Anyone else needs a
+     * capability in the context, and in a course, or below it, an active way into the course
+     * ({@see self::enters_course()}).
      *
      * @param template $template
      * @param \stdClass $issue
@@ -314,6 +348,7 @@ class permission {
 
         return has_any_capability(['tool/certificate:issue', 'tool/certificate:viewallcertificates',
                 'tool/certificate:manage', ], $context) &&
+            self::enters_course($context) &&
             !self::is_user_hidden_by_tenancy($issue->userid);
     }
 }

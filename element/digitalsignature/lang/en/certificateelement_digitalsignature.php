@@ -32,6 +32,14 @@ $string['signaturecontactinfo'] = 'Signature contact info';
 $string['signaturelocation'] = 'Signature location';
 $string['signaturename'] = 'Signature name';
 $string['signaturepassword'] = 'Signature password';
+$string['signaturepassword_help'] = 'The passphrase of the private key in the digital signature file, when the key has one.
+
+* The passphrase is stored encrypted and is never shown again, so the field is always empty when the element is edited.
+* Leave the field empty to keep the stored passphrase; type a new one to replace it.
+
+**Example:** a signature file whose key was exported with the passphrase "Registrar 2026" needs "Registrar 2026" here once.
+
+A key without a passphrase needs nothing here. To remove a stored passphrase, delete the element and add it again.';
 $string['signaturereason'] = 'Signature reason';
 $string['width'] = 'Width';
 $string['width_help'] = 'Width of the element in mm. The value can be automatically calculated for uploaded/shared images if set to 0, otherwise it must be specified';

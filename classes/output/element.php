@@ -36,6 +36,20 @@ use core\output\inplace_editable;
  */
 class element extends persistent_exporter {
     /**
+     * Constructor.
+     *
+     * The element's stored data is not exported: no template or script reads it, and for the digital signature element
+     * it holds the encrypted passphrase of the signing key. What the editor shows comes from {@see self::get_other_values()}.
+     *
+     * @param \core\persistent $persistent The element to export.
+     * @param array $related Related objects, see {@see self::define_related()}.
+     */
+    public function __construct(\core\persistent $persistent, $related = []) {
+        parent::__construct($persistent, $related);
+        $this->data->data = '';
+    }
+
+    /**
      * Defines the persistent class.
      *
      * @return string

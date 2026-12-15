@@ -349,7 +349,7 @@ class element extends \tool_certificate\element {
      * so join braces that the form saw apart, which would print a variable its author may not choose.
      *
      * @param \stdClass $user the user the certificate is for
-     * @param \stdClass|null $issue the issue, or null in a preview
+     * @param \stdClass|null $issue the issue; in a preview, null or the unsaved issue the preview carries
      * @param bool $preview whether this is a preview
      * @return string the HTML
      */
@@ -374,7 +374,9 @@ class element extends \tool_certificate\element {
      * @param \stdClass $issue the issue we are rendering
      */
     public function render($pdf, $preview, $user, $issue) {
-        $html = $this->get_html($user, $preview ? null : $issue, (bool) $preview);
+        // A preview's unsaved issue (the course certificate activity's) is passed on: each variable decides what a
+        // preview reads of it, as the fields element prints the values it holds.
+        $html = $this->get_html($user, $issue, (bool) $preview);
         if (trim($html) === '') {
             return;
         }

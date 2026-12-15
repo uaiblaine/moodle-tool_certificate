@@ -135,7 +135,7 @@ final class variables {
      * @param string $html the HTML text
      * @param variable[] $variables the known variables, keyed by their key
      * @param \stdClass $user the user the certificate is for
-     * @param \stdClass|null $issue the issue, or null in a preview
+     * @param \stdClass|null $issue the issue; in a preview, null or the unsaved issue the preview carries
      * @param bool $preview whether this is a preview
      * @param callable|null $cleaner reduces a rich value's HTML to what the caller prints
      * @return string the HTML with the values in place

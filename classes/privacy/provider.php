@@ -33,6 +33,7 @@ use core_privacy\local\request\helper;
 use core_privacy\local\request\transform;
 use core_privacy\local\request\writer;
 use tool_certificate\customfield\issue_handler;
+use tool_certificate\template;
 
 /**
  * Privacy Subsystem implementation for tool_certificate.
@@ -63,6 +64,8 @@ class provider implements
             ],
             'privacy:metadata:tool_certificate:issues'
         );
+        $items->link_subsystem('core_customfield', 'privacy:metadata:core_customfield');
+        $items->link_subsystem('core_files', 'privacy:metadata:core_files');
 
         return $items;
     }
@@ -116,6 +119,8 @@ class provider implements
         $context = \context_user::instance($user->id);
         $contextpath = [get_string('certificates', 'tool_certificate')];
 
+        $fs = get_file_storage();
+        $systemcontextid = \context_system::instance()->id;
         $recordset = $DB->get_recordset_sql($sql, ['userid' => $user->id]);
         foreach ($recordset as $record) {
             $data = (object) [
@@ -126,9 +131,13 @@ class provider implements
                 'expires' => $record->expires ? transform::datetime($record->expires) : null,
             ];
 
-            writer::with_context($context)->export_data(array_merge($contextpath, [
-                clean_param($record->certificatename, PARAM_FILE),
-            ]), $data);
+            $subcontext = array_merge($contextpath, [clean_param($record->certificatename, PARAM_FILE)]);
+            writer::with_context($context)->export_data($subcontext, $data);
+            // The PDF is kept in the system context, beside every user's; it is exported with its issue's data.
+            $files = $fs->get_area_files($systemcontextid, 'tool_certificate', 'issues', $record->id, 'id', false);
+            foreach ($files as $file) {
+                writer::with_context($context)->export_file($subcontext, $file);
+            }
         }
 
         $recordset->close();
@@ -163,12 +172,15 @@ class provider implements
             return;
         }
 
-        // Delete issue files.
-        $fs = get_file_storage();
-        $fs->delete_area_files($context->id, 'tool_certificate', 'issues');
-
-        // Delete issue records.
-        $DB->delete_records('tool_certificate_issues');
+        // Each issue with its custom field values and its PDF, a chunk of ids at a time.
+        $issueids = $DB->get_fieldset_select('tool_certificate_issues', 'id', '1 = 1');
+        foreach (array_chunk($issueids, 500) as $chunk) {
+            foreach ($DB->get_records_list('tool_certificate_issues', 'id', $chunk) as $issue) {
+                template::delete_issue($issue);
+            }
+        }
+        // A file whose issue row was already gone.
+        get_file_storage()->delete_area_files($context->id, 'tool_certificate', 'issues');
     }
 
     /**
@@ -189,15 +201,9 @@ class provider implements
                 continue;
             }
 
-            // Delete issue files.
-            $fs = get_file_storage();
-            $issues = $DB->get_records('tool_certificate_issues', ['userid' => $userid]);
-            foreach ($issues as $issue) {
-                $fs->delete_area_files($context->id, 'tool_certificate', 'issues', $issue->id);
+            foreach ($DB->get_records('tool_certificate_issues', ['userid' => $userid]) as $issue) {
+                template::delete_issue($issue);
             }
-
-            // Delete issue records.
-            $DB->delete_records('tool_certificate_issues', ['userid' => $userid]);
         }
     }
 
@@ -214,13 +220,8 @@ class provider implements
         }
         [$userinsql, $userinparams] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
 
-        // Delete issue files.
-        $fs = get_file_storage();
-        $issues = $DB->get_records_select('tool_certificate_issues', ' userid ' . $userinsql, $userinparams);
-        foreach ($issues as $issue) {
-            $fs->delete_area_files($context->id, 'tool_certificate', 'issues', $issue->id);
+        foreach ($DB->get_records_select('tool_certificate_issues', ' userid ' . $userinsql, $userinparams) as $issue) {
+            template::delete_issue($issue);
         }
-        // Delete issue records.
-        $DB->delete_records_select('tool_certificate_issues', ' userid ' . $userinsql, $userinparams);
     }
 }

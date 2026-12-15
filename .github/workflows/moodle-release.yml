@@ -10,9 +10,16 @@ on:
         description: 'Tag to be released'
         required: true
 
+# The called workflow checks out the tag and reads the release notes; it creates nothing on GitHub,
+# so the token stays read-only.
+permissions:
+  contents: read
+
 jobs:
+  # The Marketplace token reaches the code of the called workflow, so it is pinned to a reviewed
+  # commit, never a branch. Re-pin procedure: moodle-dev/docs/github-actions-pinning.md.
   release-to-marketplace:
-    uses: moodlehq/moodle-plugin-release/.github/workflows/moodle-release.yml@main
+    uses: moodlehq/moodle-plugin-release/.github/workflows/moodle-release.yml@7c56bd9ce7b0a3125459924e7bd08570d41b9aa3 # main 2026-10-17
     with:
       tag: ${{ inputs.tag }}
     secrets:

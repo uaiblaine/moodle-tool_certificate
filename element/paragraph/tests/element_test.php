@@ -186,6 +186,27 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * A preview that carries an unsaved issue (the course certificate activity's preview) prints the values that
+     * issue holds, as the fields element does; without one, each field prints its preview value.
+     */
+    public function test_render_preview_prints_the_unsaved_issue_it_is_given(): void {
+        issue_handler::create()->ensure_field_exists('coursefullname', 'text', 'Course full name', true, 'Course full name');
+        issue_handler::reset_caches();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Bia', 'lastname' => 'Reis']);
+        $element = $this->create_paragraph(['text' => '{{user:fullname}}: {{field:coursefullname}}']);
+
+        // Control: a preview without an issue prints the field's preview value.
+        $written = [];
+        $element->render($this->recording_pdf($written), true, $user, null);
+        $this->assertSame('Bia Reis: Course full name', end($written));
+
+        $issue = (object) ['id' => 0, 'courseid' => 0, 'data' => json_encode(['coursefullname' => 'Ethics & law'])];
+        $written = [];
+        $element->render($this->recording_pdf($written), true, $user, $issue);
+        $this->assertSame('Bia Reis: Ethics &amp; law', end($written));
+    }
+
+    /**
      * The edit form refuses unknown variables, a box outside the page and values out of their bounds.
      */
     public function test_validation(): void {
