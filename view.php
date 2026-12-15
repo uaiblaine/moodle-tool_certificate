@@ -33,13 +33,16 @@ $PAGE->set_url(new moodle_url('/admin/tool/certificate/view.php', ['code' => $is
 if ($preview) {
     $templateid = required_param('templateid', PARAM_INT);
     require_login();
-    $template = \tool_certificate\template::instance($templateid);
-    if ($template->can_manage()) {
-        $template->generate_pdf(true);
+    // A template that is missing and one the user may not manage get the same answer.
+    $record = $templateid > 0 ? $DB->get_record('tool_certificate_templates', ['id' => $templateid]) : false;
+    $template = $record ? \tool_certificate\template::instance(0, $record) : null;
+    if (!$template || !$template->can_manage()) {
+        throw new moodle_exception('notfound');
     }
+    $template->generate_pdf(true);
 } else {
     $issue = \tool_certificate\template::get_issue_from_code($issuecode);
-    $context = \context_course::instance($issue->courseid, IGNORE_MISSING) ?: null;
+    $context = ($issue && $issue->courseid) ? (\context_course::instance($issue->courseid, IGNORE_MISSING) ?: null) : null;
 
     $template = $issue ? \tool_certificate\template::instance($issue->templateid) : null;
     if (

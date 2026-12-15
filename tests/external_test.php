@@ -283,4 +283,110 @@ final class external_test extends advanced_testcase {
             ['jim', [], 2, 100], // With limits, but still no matches.
         ];
     }
+
+    /**
+     * Calls a web service as the browser's AJAX request does.
+     *
+     * @param string $function the service's name
+     * @param array $args its arguments
+     * @return array core's answer: 'error', and 'exception' or 'data'
+     */
+    protected function call(string $function, array $args): array {
+        $_POST['sesskey'] = sesskey();
+        return external_api::call_external_function($function, $args, true);
+    }
+
+    /**
+     * The id of an issue's stored PDF, which a regeneration replaces.
+     *
+     * @param int $issueid
+     * @return int|null
+     */
+    protected function file_id(int $issueid): ?int {
+        $files = get_file_storage()->get_area_files(
+            \context_system::instance()->id,
+            'tool_certificate',
+            'issues',
+            $issueid,
+            'id',
+            false
+        );
+        return $files ? (int) reset($files)->get_id() : null;
+    }
+
+    /**
+     * A teacher whose enrolment is suspended, in a course open to guests without a password, neither revokes nor
+     * regenerates an issue of the course, and the services enrol them nowhere.
+     */
+    public function test_a_lapsed_teacher_in_a_guest_open_course_changes_no_issue(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $coursecontext = \context_course::instance($course->id);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $learner = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $template = $this->certgenerator->create_template((object) ['name' => 'Certificate 1']);
+        $issue = $this->certgenerator->issue($template, $learner, null, [], 'tool_certificate', (int) $course->id);
+        $guest = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        enrol_get_plugin('guest')->update_status($guest, ENROL_INSTANCE_ENABLED);
+        $manual = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_SUSPENDED);
+
+        $this->setUser($teacher);
+        // The convenient facts: the role outlives the enrolment, and core lets the teacher in as a guest.
+        $this->assertTrue(has_capability('tool/certificate:issue', $coursecontext));
+        $this->assertTrue(can_access_course($course));
+        $enrolments = $DB->count_records('user_enrolments', ['userid' => $teacher->id]);
+        $roles = $DB->count_records('role_assignments', ['userid' => $teacher->id]);
+        $file = $this->file_id((int) $issue->id);
+
+        $answer = $this->call('tool_certificate_regenerate_issue_file', ['id' => $issue->id]);
+        $this->assertTrue($answer['error']);
+        $this->assertSame('nopermissions', $answer['exception']->errorcode);
+        $this->assertSame($file, $this->file_id((int) $issue->id));
+        $answer = $this->call('tool_certificate_revoke_issue', ['id' => $issue->id]);
+        $this->assertTrue($answer['error']);
+        $this->assertSame('nopermissions', $answer['exception']->errorcode);
+        $this->assertTrue($DB->record_exists('tool_certificate_issues', ['id' => $issue->id]));
+        $this->assertEquals($enrolments, $DB->count_records('user_enrolments', ['userid' => $teacher->id]));
+        $this->assertEquals($roles, $DB->count_records('role_assignments', ['userid' => $teacher->id]));
+
+        // Control: the enrolment active again, the same calls regenerate and then revoke the issue.
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_ACTIVE);
+        $this->setUser($teacher);
+        $this->assertFalse($this->call('tool_certificate_regenerate_issue_file', ['id' => $issue->id])['error']);
+        $this->assertNotSame($file, $this->file_id((int) $issue->id));
+        $this->assertFalse($this->call('tool_certificate_revoke_issue', ['id' => $issue->id])['error']);
+        $this->assertFalse($DB->record_exists('tool_certificate_issues', ['id' => $issue->id]));
+    }
+
+    /**
+     * An issue id that names no issue gets the answer of an issue the caller may not change, so the services tell
+     * nobody which ids exist.
+     */
+    public function test_a_missing_issue_answers_as_a_refused_one(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Certificate 1']);
+        $learner = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $issue = $this->certgenerator->issue($template, $learner, null, [], 'tool_certificate', (int) $course->id);
+        $missing = (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_certificate_issues}') + 100;
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        foreach (['tool_certificate_regenerate_issue_file', 'tool_certificate_revoke_issue'] as $function) {
+            $refused = $this->call($function, ['id' => $issue->id]);
+            $nosuch = $this->call($function, ['id' => $missing]);
+            $this->assertTrue($refused['error']);
+            $this->assertTrue($nosuch['error']);
+            $this->assertSame('nopermissions', $refused['exception']->errorcode);
+            $this->assertSame($refused['exception']->errorcode, $nosuch['exception']->errorcode);
+            $this->assertSame($refused['exception']->message, $nosuch['exception']->message);
+            $this->assertSame((string) $refused['exception']->link, (string) $nosuch['exception']->link);
+        }
+        $this->assertTrue($DB->record_exists('tool_certificate_issues', ['id' => $issue->id]));
+
+        // Control: the administrator revokes the issue through the same service.
+        $this->setAdminUser();
+        $this->assertFalse($this->call('tool_certificate_revoke_issue', ['id' => $issue->id])['error']);
+        $this->assertFalse($DB->record_exists('tool_certificate_issues', ['id' => $issue->id]));
+    }
 }

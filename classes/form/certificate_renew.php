@@ -39,6 +39,11 @@ class certificate_renew extends dynamic_form {
     const ACTION_SELECTED = 'regenerateselectedusers';
     /** @var string Regenerate one issue */
     const ACTION_SINGLE = 'regeneratesingleuser';
+    /**
+     * @var int The most issue ids one request may name: a page of the issues report selects far fewer, and each id
+     *     costs a check and a regeneration
+     */
+    const MAX_ISSUES = 1000;
 
     /** @var \stdClass[]|null The posted issues once loaded, see {@see self::get_posted_issues()} */
     protected $postedissues = null;
@@ -149,21 +154,24 @@ class certificate_renew extends dynamic_form {
      * The issues the request names, every one of them existing, exactly one for the single-user action.
      *
      * @return \stdClass[] Rows of tool_certificate_issues keyed by id
-     * @throws \moodle_exception When an id is missing or names no issue
+     * @throws \moodle_exception toomanyissues past {@see self::MAX_ISSUES} ids, before any is read; requiredparam
+     *     without an id; issuenotallowed when an id names no issue, the answer of an issue the user may not regenerate
      */
     protected function get_posted_issues(): array {
         global $DB;
         if ($this->postedissues === null) {
-            $issueids = array_values(array_unique(array_filter(array_map(
-                'intval',
-                explode(',', $this->optional_param('issueids', '', PARAM_SEQUENCE))
-            ))));
+            $posted = explode(',', $this->optional_param('issueids', '', PARAM_SEQUENCE));
+            if (count($posted) > self::MAX_ISSUES) {
+                throw new \moodle_exception('toomanyissues', 'tool_certificate', '', self::MAX_ISSUES);
+            }
+            $issueids = array_values(array_unique(array_filter(array_map('intval', $posted))));
             if (!$issueids || ($this->get_action_type() === self::ACTION_SINGLE && count($issueids) !== 1)) {
                 throw new \moodle_exception('requiredparam', 'tool_certificate');
             }
             $issues = $DB->get_records_list('tool_certificate_issues', 'id', $issueids);
             if (count($issues) !== count($issueids)) {
-                throw new \moodle_exception('invalidrecord', 'error', '', 'tool_certificate_issues');
+                // Not told apart from a refused issue, so the form says nothing of which ids exist.
+                throw new \moodle_exception('issuenotallowed', 'tool_certificate');
             }
             $this->postedissues = $issues;
         }

@@ -709,4 +709,48 @@ final class template_test extends advanced_testcase {
             'zero value' => [0, ''],
         ];
     }
+
+    /**
+     * A PDF that fails while it is written leaves the request in the language it was in: the language forced for
+     * the certificate is undone however generate_pdf() ends.
+     */
+    public function test_generate_pdf_restores_the_language_after_a_failure(): void {
+        global $SESSION;
+        $this->resetAfterTest();
+        unset($SESSION->forcelang);
+        $template = new class extends template {
+            /** @var string|null The language forced while the PDF was written */
+            public $forcedlanguage = null;
+
+            /**
+             * A template with no row and one page, so that generate_pdf() writes: the test needs nothing else.
+             */
+            public function __construct() {
+                parent::__construct();
+                $this->pages = [1];
+            }
+
+            /**
+             * Fails as a PDF can fail midway, after the language was forced.
+             *
+             * @return string
+             * @throws \moodle_exception always
+             */
+            public function get_formatted_name() {
+                global $SESSION;
+                $this->forcedlanguage = $SESSION->forcelang ?? null;
+                throw new \moodle_exception('error');
+            }
+        };
+
+        try {
+            $template->generate_pdf(true);
+            $this->fail('The PDF did not fail');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error', $e->errorcode);
+        }
+        // The force was on while the PDF was written.
+        $this->assertSame('en', $template->forcedlanguage);
+        $this->assertEmpty($SESSION->forcelang ?? '');
+    }
 }

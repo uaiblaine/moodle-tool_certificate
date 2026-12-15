@@ -434,6 +434,59 @@ final class certificate_test extends advanced_testcase {
     }
 
     /**
+     * A code keeps its shape: ten digits, then two letters or digits (the initials, or random ones). Every code issued
+     * before this one is still read by verify(), so the shape must not change.
+     */
+    public function test_generate_code_keeps_its_shape(): void {
+        $nameless = $this->getDataGenerator()->create_user(['firstname' => '翔', 'lastname' => '高橋']);
+        $named = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Souza']);
+        for ($i = 0; $i < 50; $i++) {
+            $this->assertMatchesRegularExpression('/^[0-9]{10}[A-Z0-9]{2}$/', certificate::generate_code());
+            $this->assertMatchesRegularExpression('/^[0-9]{10}[A-Z0-9]{2}$/', certificate::generate_code($nameless->id));
+            $this->assertMatchesRegularExpression('/^[0-9]{10}AS$/', certificate::generate_code($named->id));
+        }
+    }
+
+    /**
+     * The random parts of a code come from PHP's cryptographic generator: the shipped code calls none of the
+     * predictable ones. The scan reads PHP's own tokens, so a name in a comment or a string does not count.
+     */
+    public function test_no_predictable_random_source_is_called(): void {
+        global $CFG;
+        $predictable = ['mt_rand', 'rand', 'mt_srand', 'srand', 'array_rand', 'shuffle', 'str_shuffle', 'uniqid', 'lcg_value'];
+        $root = $CFG->dirroot . '/admin/tool/certificate';
+        $files = new \RegexIterator(
+            new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)),
+            '/\.php$/'
+        );
+        $found = [];
+        $scanned = 0;
+        foreach ($files as $file) {
+            $relative = substr($file->getPathname(), strlen($root) + 1);
+            if (preg_match('~(^|/)tests/~', $relative)) {
+                continue;
+            }
+            $scanned++;
+            $tokens = array_values(array_filter(
+                \PhpToken::tokenize(file_get_contents($file->getPathname())),
+                fn(\PhpToken $token): bool => !$token->isIgnorable()
+            ));
+            foreach ($tokens as $index => $token) {
+                $next = $tokens[$index + 1] ?? null;
+                $previous = $tokens[$index - 1] ?? null;
+                $method = $previous && in_array($previous->text, ['->', '::', 'function'], true);
+                $called = $next && $next->text === '(' && !$method;
+                if ($called && in_array(strtolower(ltrim($token->text, '\\')), $predictable, true)) {
+                    $found[] = $relative . ':' . $token->line . ' ' . $token->text;
+                }
+            }
+        }
+        // The scan read the tree: certificate.php alone is one file of many.
+        $this->assertGreaterThan(50, $scanned);
+        $this->assertSame([], $found);
+    }
+
+    /**
      * Test count_templates_in_category.
      */
     public function test_count_templates_in_category(): void {

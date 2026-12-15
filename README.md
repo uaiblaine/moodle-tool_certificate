@@ -105,8 +105,30 @@ was hidden still prints it, as the dynamic field element does.
 
 Other plugins add variables through the hook `\tool_certificate\hook\collect_variables`: register a callback in
 `db/hooks.php` and call `$hook->add(new \tool_certificate\local\variable($key, $label, $group, $resolver))`, where
-`$resolver($user, $issue, $preview, $format)` returns plain text. On a site whose tool_certificate has no such hook,
-core never calls the callback.
+`$resolver($user, $issue, $preview, $format)` returns plain text. In a preview, `$issue` is null or the unsaved issue
+the preview carries (the course certificate activity's preview), so a resolver that shows a placeholder in every
+preview checks `$preview` first. On a site whose tool_certificate has no such hook, core never calls the callback.
 
 The element stores no personal data. The course dates are stored in `tool_certificate_issues.data`, beside the
 user's full name the issue already keeps there.
+
+Security notes
+--------------
+
+- **Digital signature.** The passphrase of the signing certificate's private key is stored encrypted with the site's
+  key (`\core\encryption`, kept in the site data directory) in `tool_certificate_elements.data`, and is never shown
+  again: the element's form leaves the field empty, and an empty field keeps the stored passphrase. The upgrade to
+  2026121404 encrypts the passphrases stored before in plain text. A site that replaces or loses its key can no longer
+  sign: the PDFs are issued unsigned, with a debugging message, until the passphrase is entered again in each digital
+  signature element. The key lives in `$CFG->secretdataroot` (by default `$CFG->dataroot/secret`), so that directory
+  must be shared by every web node and by cron, and restored with the database. The signing certificate file, which
+  holds the private key, is no longer served by the plugin's file serving (`pluginfile.php`); the PDF reads it. A
+  template manager who edits the element still gets the file in their own draft area, as the file manager shows it
+  (and could replace it anyway).
+- **Verification codes.** A code is ten random digits and two letters or digits, from PHP's cryptographic generator. The
+  verification page (`index.php`) and the certificate page given a code (`view.php`) answer whoever holds
+  `tool/certificate:verify` (guests by default) and are not rate limited: Moodle has no request limiter a plugin can
+  use, so a site that wants one sets it in front of Moodle, on the web server or the proxy, for
+  `/admin/tool/certificate/index.php` and `/admin/tool/certificate/view.php`.
+- **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
+  before any is read.

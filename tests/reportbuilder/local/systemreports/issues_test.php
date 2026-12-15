@@ -219,4 +219,39 @@ final class issues_test extends \advanced_testcase {
         $this->assert_refused(context_module::instance($page->cmid), ['templateid' => $template->get_id()]);
         $this->assert_refused(context_module::instance($page->cmid), ['templateid' => 0]);
     }
+
+    /**
+     * In a course certificate activity the report is refused to a teacher whose enrolment is suspended in a course
+     * open to guests without a password, and shown to them once the enrolment is active.
+     */
+    public function test_an_activity_report_is_refused_to_a_lapsed_teacher(): void {
+        global $DB;
+        if (!\core_component::get_component_directory('mod_coursecertificate')) {
+            $this->markTestSkipped('mod_coursecertificate is not installed');
+        }
+        $course = self::getDataGenerator()->create_course();
+        $teacher = self::getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $template = $this->certgenerator->create_template((object) ['name' => 'Activity template']);
+        $issue = $this->issue_to_new_user($template, (int) $course->id);
+        $activity = self::getDataGenerator()->create_module('coursecertificate', [
+            'course' => $course->id,
+            'template' => $template->get_id(),
+        ]);
+        $modulecontext = context_module::instance($activity->cmid);
+        $guest = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'guest'], '*', MUST_EXIST);
+        enrol_get_plugin('guest')->update_status($guest, ENROL_INSTANCE_ENABLED);
+        $manual = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_SUSPENDED);
+
+        $this->setUser($teacher);
+        // The convenient facts: the role outlives the enrolment, and core lets the teacher in as a guest.
+        $this->assertTrue(has_capability('tool/certificate:viewallcertificates', $modulecontext));
+        $this->assertTrue(can_access_course($course));
+        $this->assert_refused($modulecontext, ['templateid' => $template->get_id()]);
+
+        // Control: the enrolment active again, the report shows the issue.
+        enrol_get_plugin('manual')->update_user_enrol($manual, $teacher->id, ENROL_USER_ACTIVE);
+        $this->setUser($teacher);
+        $this->assertStringContainsString($issue->code, $this->retrieve($modulecontext, ['templateid' => $template->get_id()]));
+    }
 }

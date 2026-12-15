@@ -35,6 +35,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('tool_certificate')]
 #[CoversFunction('tool_certificate_can_course_category_delete')]
 #[CoversFunction('tool_certificate_can_course_category_delete_move')]
+#[CoversFunction('tool_certificate_pluginfile')]
 final class lib_test extends advanced_testcase {
     /**
      * Test set up.
@@ -244,5 +245,76 @@ final class lib_test extends advanced_testcase {
 
         // Delete cat2 moving content to cat3.
         $cat2->delete_move($cat3->id);
+    }
+
+    /**
+     * Calls the plugin's file callback as pluginfile.php does, and tells whether it went on to send the file.
+     *
+     * The request says the browser holds the file already, so core answers "304 Not Modified" and prints nothing,
+     * which leaves PHPUnit's output buffers alone; send_file() turns on ignore_user_abort() first thing when it is told
+     * not to die, which is how the test sees that the file reached the send.
+     *
+     * @param \context $context the context of the URL
+     * @param string $filearea the file area of the URL
+     * @param array $args the rest of the URL's path
+     * @param string $contenthash the content hash of the file the URL names
+     * @return bool whether the callback handed the file to core to send
+     */
+    protected function reaches_send(\context $context, string $filearea, array $args, string $contenthash): bool {
+        global $CFG;
+        require_once($CFG->dirroot . '/admin/tool/certificate/lib.php');
+        $_SERVER['HTTP_IF_NONE_MATCH'] = '"' . $contenthash . '"';
+        ignore_user_abort(false);
+        // PHPUnit has printed already, so every header core sets warns; those warnings are the send's, not the test's.
+        set_error_handler(
+            fn(int $number, string $message): bool => str_starts_with($message, 'Cannot modify header information'),
+            E_WARNING
+        );
+        try {
+            $answer = tool_certificate_pluginfile(null, null, $context, $filearea, $args, true, ['dontdie' => true]);
+        } finally {
+            restore_error_handler();
+            unset($_SERVER['HTTP_IF_NONE_MATCH']);
+            $reached = (bool) ignore_user_abort(false);
+        }
+        $this->assertFalse($answer);
+        return $reached;
+    }
+
+    /**
+     * The signing certificate with its private key is never served, not even to a template manager; the element's
+     * image beside it is.
+     */
+    public function test_the_signing_certificate_is_never_served(): void {
+        $this->setAdminUser();
+        $template = $this->get_certificate_generator()->create_template((object) ['name' => 'Certificate 1']);
+        $pageid = $this->get_certificate_generator()->create_page($template)->get_id();
+        $element = $this->get_certificate_generator()->create_element($pageid, 'digitalsignature');
+        $context = $template->get_context();
+        $fs = get_file_storage();
+        $record = [
+            'contextid' => $context->id,
+            'component' => 'tool_certificate',
+            'itemid' => $element->get_id(),
+            'filepath' => '/',
+        ];
+        $key = $fs->create_file_from_string($record + ['filearea' => 'elementaux', 'filename' => 'signature.crt'], 'KEY');
+        $image = $fs->create_file_from_string($record + ['filearea' => 'element', 'filename' => 'image.png'], 'IMAGE');
+        // The convenient fact: the reader manages the template the file belongs to.
+        $this->assertTrue($template->can_manage());
+
+        $this->assertFalse($this->reaches_send(
+            $context,
+            'elementaux',
+            [$element->get_id(), 'signature.crt'],
+            $key->get_contenthash()
+        ));
+        // Control: the element's own image area is sent to the same reader.
+        $this->assertTrue($this->reaches_send(
+            $context,
+            'element',
+            [$element->get_id(), 'image.png'],
+            $image->get_contenthash()
+        ));
     }
 }

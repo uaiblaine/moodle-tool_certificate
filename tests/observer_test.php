@@ -80,4 +80,42 @@ final class observer_test extends advanced_testcase {
         $this->assertEmpty($DB->count_records('tool_certificate_issues', ['courseid' => $course1->id]));
         $this->assertEquals(1, $DB->count_records('tool_certificate_issues', ['courseid' => $course2->id]));
     }
+
+    /**
+     * A deleted course's issues go with the custom field values stored with them and their PDFs; another course's
+     * stay.
+     */
+    public function test_course_deleted_removes_the_issue_field_data_and_files(): void {
+        global $DB;
+        $handler = \tool_certificate\customfield\issue_handler::create();
+        $handler->ensure_field_exists('coursefullname', 'text', 'Course', true);
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $fieldid = (int) $handler->find_field_by_shortname('coursefullname')->get('id');
+        $course1 = $this->getDataGenerator()->create_course();
+        $course2 = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_user();
+        $template = $this->get_generator()->create_template((object) ['name' => 'Template 01']);
+        $gone = $template->issue_certificate($user->id, null, ['coursefullname' => 'One'], 'mod_myawesomecert', $course1->id);
+        $kept = $template->issue_certificate($user->id, null, ['coursefullname' => 'Two'], 'mod_myawesomecert', $course2->id);
+        $files = fn(int $issueid): int => count(get_file_storage()->get_area_files(
+            \context_system::instance()->id,
+            'tool_certificate',
+            'issues',
+            $issueid,
+            '',
+            false
+        ));
+        $this->assertEquals(1, $DB->count_records('customfield_data', ['fieldid' => $fieldid, 'instanceid' => $gone]));
+        $this->assertEquals(1, $files($gone));
+
+        ob_start();
+        delete_course($course1);
+        ob_end_clean();
+
+        $this->assertEquals(0, $DB->count_records('customfield_data', ['fieldid' => $fieldid, 'instanceid' => $gone]));
+        $this->assertEquals(0, $files($gone));
+        // Control: the other course's issue keeps its value and its PDF.
+        $this->assertEquals(1, $DB->count_records('customfield_data', ['fieldid' => $fieldid, 'instanceid' => $kept]));
+        $this->assertEquals(1, $files($kept));
+    }
 }

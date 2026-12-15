@@ -258,5 +258,11 @@ function xmldb_tool_certificate_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2023071300, 'tool', 'certificate');
     }
 
+    if ($oldversion < 2026121404) {
+        // The digital signature element's passphrase was stored in plain text.
+        tool_certificate_upgrade_encrypt_signature_passwords();
+        upgrade_plugin_savepoint(true, 2026121404, 'tool', 'certificate');
+    }
+
     return true;
 }

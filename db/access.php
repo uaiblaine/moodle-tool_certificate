@@ -26,8 +26,10 @@ defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
 
+    // Writes the text and HTML every certificate of the template prints, and the files it signs with.
     'tool/certificate:manage' => [
 
+        'riskbitmask' => RISK_XSS | RISK_CONFIG,
         'captype' => 'write',
         'contextlevel' => CONTEXT_COURSE,
         'archetypes' => [
@@ -36,15 +38,19 @@ $capabilities = [
         ],
     ],
 
+    // Uploads the shared images every template may use; an image may be an SVG.
     'tool/certificate:image' => [
 
+        'riskbitmask' => RISK_XSS | RISK_CONFIG,
         'captype' => 'write',
         'contextlevel' => CONTEXT_SYSTEM,
         'clonepermissionsfrom' => 'tool/certificate:imageforalltenants',
     ],
 
+    // Issues, regenerates and revokes other users' certificates, notifying them, and lists who holds which.
     'tool/certificate:issue' => [
 
+        'riskbitmask' => RISK_PERSONAL | RISK_SPAM,
         'captype' => 'write',
         'contextlevel' => CONTEXT_COURSE,
         'archetypes' => [
@@ -54,7 +60,9 @@ $capabilities = [
         ],
     ],
 
+    // Reads every user's issued certificates.
     'tool/certificate:viewallcertificates' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_COURSE,
         'archetypes' => [

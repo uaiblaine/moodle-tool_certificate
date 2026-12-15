@@ -260,38 +260,42 @@ class template {
             } else {
                 $currentlang = force_current_language($CFG->lang);
             }
-
-            $pdf->setPrintHeader(false);
-            $pdf->setPrintFooter(false);
-            $pdf->SetTitle($this->get_formatted_name());
-            $pdf->setViewerPreferences([
-                'DisplayDocTitle' => true,
-            ]);
-            $pdf->SetAutoPageBreak(true, 0);
-            // Remove full-stop at the end, if it exists, to avoid "..pdf" being created and being filtered by clean_filename.
-            $filename = rtrim($this->get_formatted_name(), '.');
-            $filename = clean_filename($filename . '.pdf');
-            // Loop through the pages and display their content.
-            foreach ($pages as $page) {
-                $pagerecord = $page->to_record();
-                // Add the page to the PDF.
-                if ($pagerecord->width > $pagerecord->height) {
-                    $orientation = 'L';
-                } else {
-                    $orientation = 'P';
-                }
-                $pdf->AddPage($orientation, [$pagerecord->width, $pagerecord->height]);
-                $pdf->SetMargins($pagerecord->leftmargin, 0, $pagerecord->rightmargin);
-                // Get the elements for the page.
-                if ($elements = $page->get_elements()) {
-                    // Loop through and display.
-                    foreach ($elements as $element) {
-                        $element->render($pdf, $preview, $user, $issue);
+            // The language is restored however the PDF ends: an element that throws must not leave the rest of the
+            // request (a page, a task's next issue) in the certificate's language.
+            try {
+                $pdf->setPrintHeader(false);
+                $pdf->setPrintFooter(false);
+                $pdf->SetTitle($this->get_formatted_name());
+                $pdf->setViewerPreferences([
+                    'DisplayDocTitle' => true,
+                ]);
+                $pdf->SetAutoPageBreak(true, 0);
+                // Remove full-stop at the end, if it exists, to avoid "..pdf" being created and being filtered by
+                // clean_filename.
+                $filename = rtrim($this->get_formatted_name(), '.');
+                $filename = clean_filename($filename . '.pdf');
+                // Loop through the pages and display their content.
+                foreach ($pages as $page) {
+                    $pagerecord = $page->to_record();
+                    // Add the page to the PDF.
+                    if ($pagerecord->width > $pagerecord->height) {
+                        $orientation = 'L';
+                    } else {
+                        $orientation = 'P';
+                    }
+                    $pdf->AddPage($orientation, [$pagerecord->width, $pagerecord->height]);
+                    $pdf->SetMargins($pagerecord->leftmargin, 0, $pagerecord->rightmargin);
+                    // Get the elements for the page.
+                    if ($elements = $page->get_elements()) {
+                        // Loop through and display.
+                        foreach ($elements as $element) {
+                            $element->render($pdf, $preview, $user, $issue);
+                        }
                     }
                 }
+            } finally {
+                force_current_language($currentlang);
             }
-            // Reset forced language.
-            force_current_language($currentlang);
 
             if ($return) {
                 $output = $pdf->Output('', 'S');
@@ -751,44 +755,47 @@ class template {
         global $DB;
 
         component_class_callback(\tool_tenant\config::class, 'push_for_user', [$userid]);
+        // The tenant's configuration is popped however the issue ends, so a failure leaves no tenant pushed for the
+        // rest of the request.
+        try {
+            $issue = new \stdClass();
+            $issue->userid = $userid;
+            $issue->templateid = $this->get_id();
+            $issue->code = \tool_certificate\certificate::generate_code($issue->userid);
+            $issue->emailed = 0;
+            $issue->timecreated = \core\di::get(\core\clock::class)->time();
+            $issue->expires = $expires;
+            $issue->component = $component;
+            $issue->courseid = $courseid;
+            $issue->archived = 0;
 
-        $issue = new \stdClass();
-        $issue->userid = $userid;
-        $issue->templateid = $this->get_id();
-        $issue->code = \tool_certificate\certificate::generate_code($issue->userid);
-        $issue->emailed = 0;
-        $issue->timecreated = \core\di::get(\core\clock::class)->time();
-        $issue->expires = $expires;
-        $issue->component = $component;
-        $issue->courseid = $courseid;
-        $issue->archived = 0;
+            // Store user fullname.
+            $data['userfullname'] = fullname($DB->get_record('user', ['id' => $userid]));
+            // The course's dates, as a certificate text prints them (see the course_dates class).
+            if ($courseid && ($coursedates = \tool_certificate\local\course_dates::snapshot((int) $courseid))) {
+                $data[\tool_certificate\local\course_dates::DATA_KEY] = $coursedates;
+            }
+            $issue->data = json_encode($data);
 
-        // Store user fullname.
-        $data['userfullname'] = fullname($DB->get_record('user', ['id' => $userid]));
-        // The course's dates, as a certificate text prints them (see the course_dates class).
-        if ($courseid && ($coursedates = \tool_certificate\local\course_dates::snapshot((int) $courseid))) {
-            $data[\tool_certificate\local\course_dates::DATA_KEY] = $coursedates;
+            // Insert the record into the database.
+            $issue->id = $DB->insert_record('tool_certificate_issues', $issue);
+            if ($lock) {
+                $lock->release();
+            }
+            issue_handler::create()->save_additional_data($issue, $data);
+
+            // Trigger event.
+            \tool_certificate\event\certificate_issued::create_from_issue($issue)->trigger();
+
+            // Reload issue from DB in case the event handlers modified it.
+            $issue = $this->get_issue_from_code($issue->code);
+
+            // Create the issue file and send notification.
+            $issuefile = $this->create_issue_file($issue);
+            self::send_issue_notification($issue, $issuefile);
+        } finally {
+            component_class_callback(\tool_tenant\config::class, 'pop', []);
         }
-        $issue->data = json_encode($data);
-
-        // Insert the record into the database.
-        $issue->id = $DB->insert_record('tool_certificate_issues', $issue);
-        if ($lock) {
-            $lock->release();
-        }
-        issue_handler::create()->save_additional_data($issue, $data);
-
-        // Trigger event.
-        \tool_certificate\event\certificate_issued::create_from_issue($issue)->trigger();
-
-        // Reload issue from DB in case the event handlers modified it.
-        $issue = $this->get_issue_from_code($issue->code);
-
-        // Create the issue file and send notification.
-        $issuefile = $this->create_issue_file($issue);
-        self::send_issue_notification($issue, $issuefile);
-
-        component_class_callback(\tool_tenant\config::class, 'pop', []);
 
         return $issue->id;
     }
@@ -955,11 +962,23 @@ class template {
         if (!$issue = $DB->get_record('tool_certificate_issues', ['id' => $issueid, 'templateid' => $this->get_id()])) {
             return;
         }
-        $DB->delete_records('tool_certificate_issues', ['id' => $issueid]);
-        issue_handler::create()->delete_instance($issueid);
-        $fs = get_file_storage();
-        $fs->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
+        self::delete_issue($issue);
         \tool_certificate\event\certificate_revoked::create_from_issue($issue)->trigger();
+    }
+
+    /**
+     * Deletes an issue with everything stored for it: the custom field values saved with it and its PDF.
+     *
+     * The one removal of an issue: a revocation, the privacy API's deletions and a course's deletion all call it.
+     * It raises no event and checks nothing; the caller has decided.
+     *
+     * @param \stdClass $issue a row of tool_certificate_issues
+     */
+    public static function delete_issue(\stdClass $issue): void {
+        global $DB;
+        issue_handler::create()->delete_instance((int) $issue->id);
+        get_file_storage()->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
+        $DB->delete_records('tool_certificate_issues', ['id' => $issue->id]);
     }
 
     /**

@@ -350,23 +350,38 @@ class certificate {
     /**
      * Generates a 10-digit code of random numbers and firstname, lastname initials if userid is passed as parameter.
      *
+     * Every random character comes from random_int(), PHP's cryptographic generator: a code is the only key to a
+     * certificate's public verification. The shape (ten digits, then two of A-Z and 0-9) is what verify() has
+     * always been given; it does not change, so every code issued before stays valid.
+     *
      * @param \stdClass|null $user
      * @return string
      */
     private static function generate_code_string(?\stdClass $user = null): string {
         $code = '';
         for ($i = 1; $i <= 10; $i++) {
-            $code .= mt_rand(0, 9);
+            $code .= (string) random_int(0, 9);
         }
         if ($user) {
             foreach ([$user->firstname, $user->lastname] as $item) {
                 $initial = \core_text::substr(\core_text::strtoupper(\core_text::specialtoascii($item)), 0, 1);
-                $code .= preg_match('/[A-Z0-9]/', $initial) ? $initial : \core_text::strtoupper(random_string(1));
+                $code .= preg_match('/[A-Z0-9]/', $initial) ? $initial : self::random_code_character();
             }
         } else {
-            $code .= \core_text::strtoupper(random_string(2));
+            $code .= self::random_code_character() . self::random_code_character();
         }
         return $code;
+    }
+
+    /**
+     * One random character of a code's last two: an upper-case letter or a digit, as random_string() gave once
+     * upper-cased.
+     *
+     * @return string
+     */
+    private static function random_code_character(): string {
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        return $alphabet[random_int(0, strlen($alphabet) - 1)];
     }
 
     /**

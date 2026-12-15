@@ -40,12 +40,8 @@ class tool_certificate_observer {
     public static function on_course_content_deleted(\core\event\course_content_deleted $event): void {
         global $DB;
 
-        $fs = get_file_storage();
-        $issues = $DB->get_records('tool_certificate_issues', ['courseid' => $event->courseid]);
-        foreach ($issues as $issue) {
-            $fs->delete_area_files(context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
+        foreach ($DB->get_records('tool_certificate_issues', ['courseid' => $event->courseid]) as $issue) {
+            \tool_certificate\template::delete_issue($issue);
         }
-
-        $DB->delete_records('tool_certificate_issues', ['courseid' => $event->courseid]);
     }
 }

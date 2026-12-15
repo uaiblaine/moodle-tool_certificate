@@ -249,4 +249,29 @@ final class capabilities_test extends advanced_testcase {
         $certificatesnode = $coursenode->find('tool_certificate', null);
         $this->assertFalse($certificatesnode, 'Certificates menu item should NOT be present for this user');
     }
+
+    /**
+     * Each capability declares the risks of what it lets its holder do: manage and image write content others are
+     * shown (text and HTML on every certificate, shared images that may be SVG) and change what the whole site
+     * issues; issue sends notifications and reads who holds which certificate; viewallcertificates reads it.
+     */
+    public function test_capabilities_declare_their_risks(): void {
+        $expected = [
+            'tool/certificate:manage' => RISK_XSS | RISK_CONFIG,
+            'tool/certificate:image' => RISK_XSS | RISK_CONFIG,
+            'tool/certificate:issue' => RISK_PERSONAL | RISK_SPAM,
+            'tool/certificate:viewallcertificates' => RISK_PERSONAL,
+            // Granted to guests: it answers only for a code its holder was given.
+            'tool/certificate:verify' => 0,
+        ];
+        $declared = [];
+        foreach (get_all_capabilities() as $capability) {
+            if ($capability['component'] === 'tool_certificate') {
+                $declared[$capability['name']] = (int) $capability['riskbitmask'];
+            }
+        }
+        ksort($declared);
+        ksort($expected);
+        $this->assertSame($expected, $declared);
+    }
 }

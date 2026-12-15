@@ -59,8 +59,9 @@ function tool_certificate_pluginfile($course, $cm, $context, $filearea, $args, $
         send_stored_file($file, 0, 0, $forcedownload);
     }
 
-    // Elements can use several fileareas defined in tool_certificate.
-    if ($filearea === 'element' || $filearea === 'elementaux') {
+    // An element's own files. Never 'elementaux': the digital signature element keeps there the signing certificate
+    // with its private key, which only the PDF reads; its edit form shows the file from the user's draft area.
+    if ($filearea === 'element') {
         $elementid = array_shift($args);
         $template = \tool_certificate\template::find_by_element_id($elementid);
         $template->require_can_manage();
