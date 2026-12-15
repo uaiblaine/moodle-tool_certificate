@@ -131,6 +131,8 @@ final class element_test extends advanced_testcase {
         $pdf->setPrintFooter(false);
         $pdf->SetAutoPageBreak(true, 0);
         $pdf->AddPage('L', [297, 210]);
+        $pdf->setCellHeightRatio(1.25);
+        $pdf->setCellPaddings(0, 0, 0, 0);
         return $pdf;
     }
 
@@ -335,17 +337,19 @@ final class element_test extends advanced_testcase {
 
     /**
      * A list that leaves TCPDF no room prints, and measures, as lines: drawn as a list it would add pages until
-     * the memory runs out.
+     * the memory runs out. An ordered list three levels deep in a box 4 cm wide is one TCPDF does that with.
      */
     public function test_a_list_without_room_prints_as_lines(): void {
         global $USER;
         $this->setAdminUser();
-        $element = $this->create_paragraph(['text' => '<ol><li>abc</li></ol>', 'width' => 10]);
+        $list = str_repeat('<ol><li>abc', 3) . str_repeat('</li></ol>', 3);
+        $element = $this->create_paragraph(['text' => $list, 'width' => 40]);
 
-        $pdf = $this->guarded_pdf();
-        $layout = $element->get_layout($pdf, '<ol><li>abc</li></ol>', 'freeserif', '');
+        // Measured.
+        $layout = $element->get_layout($this->guarded_pdf(), $list, 'freesans', '');
         $this->assertLessThan(40, $layout['height']);
 
+        // Drawn.
         $pdf = $this->guarded_pdf();
         $element->render($pdf, true, $USER, null);
         $this->assertSame(1, $pdf->getNumPages());
