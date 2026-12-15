@@ -68,6 +68,38 @@ class tool_certificate_generator extends component_generator_base {
     }
 
     /**
+     * A PDF that fails after a few pages, so a text TCPDF would add pages for without end fails a test instead of
+     * taking the memory of the whole run.
+     *
+     * @return \pdf
+     */
+    public function create_guarded_pdf(): \pdf {
+        $pdf = new class extends \pdf {
+            /**
+             * Refuses a sixth page. TCPDF's own method name, which the naming rule does not allow.
+             *
+             * @param string $orientation the orientation
+             * @param mixed $format the format
+             * @param bool $tocpage whether it is a table of contents
+             * @return void
+             */
+            public function startPage($orientation = '', $format = '', $tocpage = false) { // phpcs:ignore moodle.NamingConventions
+                if ($this->page >= 5) {
+                    throw new \RuntimeException('Pages without end.');
+                }
+                parent::startPage($orientation, $format, $tocpage);
+            }
+        };
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetAutoPageBreak(true, 0);
+        $pdf->AddPage('L', [297, 210]);
+        $pdf->setCellHeightRatio(1.25);
+        $pdf->setCellPaddings(0, 0, 0, 0);
+        return $pdf;
+    }
+
+    /**
      * Create a page
      *
      * @param \tool_certificate\template|int $template

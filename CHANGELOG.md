@@ -2,6 +2,10 @@
 
 ## Unreleased
 ### Fixed
+- A list in a box too narrow for its indents no longer makes the PDF add pages until the server runs out of memory:
+  every element that prints a text (a text-area field of the dynamic fields element, a user's profile field, the
+  text element) prints such a list as lines, as the paragraph element already did. A box needs two indents more than
+  the list is deep; a site that uninstalled the paragraph element keeps the old behaviour
 - The dates of the date element and of the date variables are written in the site's time zone; they were in the time
   zone of whoever or whatever generated the PDF, so the same certificate could show two different days
 ### Added
