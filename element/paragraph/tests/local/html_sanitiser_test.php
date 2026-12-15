@@ -42,7 +42,32 @@ final class html_sanitiser_test extends advanced_testcase {
                 '<p>A <img src="http://example.com/x.png"> <a href="http://example.com">link</a> '
                     . '<script>alert(1)</script><iframe src="http://example.com"></iframe></p>'
                     . '<table><tr><td>cell</td></tr></table>',
-                '<p>A  link </p>cell',
+                '<p>A  link </p><div>cell</div>',
+            ],
+            'headings are blocks of their own and keep their allowed styles' => [
+                '<h1>Title</h1><h2 class="x" style="text-align: center; margin: 0">Sub</h2>after',
+                '<div>Title</div><div style="text-align: center;">Sub</div>after',
+            ],
+            'list items start a line each, the first one as the list does' => [
+                'before<ul><li>first</li><li>second</li></ul>after',
+                'before<div>first<br>second</div>after',
+            ],
+            'a nested list is a block of its own' => [
+                '<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>',
+                '<div>a<div>b</div><br>c</div>',
+            ],
+            'table rows start a line each, header rows included, and their cells are spaced' => [
+                '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>c</td></tr></tbody></table>',
+                '<div>a b<br>c</div>',
+            ],
+            'the space between tags does not count as a first line' => [
+                "<ul>\n<li>first</li></ul>",
+                "<div>\nfirst</div>",
+            ],
+            'a rule is a line break' => ['a<hr>b', 'a<br>b'],
+            'other blocks are blocks of their own' => [
+                '<blockquote><p>quote</p></blockquote><section>part</section>',
+                '<div><p>quote</p></div><div>part</div>',
             ],
             'controls and drawings go with their text' => [
                 '<button>Press</button><textarea>typed</textarea><select><option>picked</option></select>'

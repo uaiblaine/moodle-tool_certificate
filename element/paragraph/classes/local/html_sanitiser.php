@@ -24,6 +24,8 @@ namespace certificateelement_paragraph\local;
  * {@see self::PROPERTIES} whose value matches. That leaves TCPDF nothing to fetch (no image, link or
  * table) and no size that ignores the shrinking of the font: a font size is relative, at most
  * {@see self::MAX_RELATIVE_FONT_SIZE} times the element's, and only the outermost one is kept, so sizes do not multiply.
+ * So that pasted text does not run together, an element of {@see self::BLOCKS} becomes a `div`, one of
+ * {@see self::ROWS} starts on a new line, and the cells of a row are kept apart by a space.
  *
  * @package    certificateelement_paragraph
  * @copyright  2026 Anderson Blaine
@@ -32,6 +34,22 @@ namespace certificateelement_paragraph\local;
 final class html_sanitiser {
     /** @var string[] the elements kept */
     public const TAGS = ['b', 'br', 'div', 'em', 'i', 'p', 'small', 'span', 'strong', 'sub', 'sup', 'u'];
+
+    /** @var string[] the elements kept as a `div`: a block of its own, without its look */
+    public const BLOCKS = [
+        'address', 'article', 'aside', 'blockquote', 'center', 'details', 'dl', 'fieldset', 'figcaption', 'figure',
+        'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'legend', 'main', 'menu', 'nav', 'ol', 'pre', 'section',
+        'summary', 'table', 'ul',
+    ];
+
+    /**
+     * @var string[] the elements of a list or table that each start a line. Only a line break, not a `div`: TCPDF
+     *     leaves an empty line between one `div` and the next
+     */
+    public const ROWS = ['caption', 'dd', 'dt', 'li', 'tr'];
+
+    /** @var string[] the blocks made of {@see self::ROWS}: their first row needs no line break */
+    private const LISTS = ['dl', 'menu', 'ol', 'table', 'ul'];
 
     /** @var string[] the elements removed with their content */
     public const DROPPED = [
@@ -115,7 +133,18 @@ final class html_sanitiser {
                 $parent->removeChild($node);
                 continue;
             }
+            $list = in_array($tag, self::LISTS, true);
+            if (in_array($tag, self::BLOCKS, true)) {
+                $tag = 'div';
+            } else if ($tag === 'hr') {
+                $tag = 'br';
+            }
             if (!in_array($tag, self::TAGS, true)) {
+                if (in_array($tag, self::ROWS, true)) {
+                    $node->insertBefore($node->ownerDocument->createElement('br'), $node->firstChild);
+                } else if (($tag === 'td' || $tag === 'th') && $node->nextElementSibling !== null) {
+                    $node->appendChild($node->ownerDocument->createTextNode(' '));
+                }
                 // Unwrapped: its children take its place, under the same ancestors.
                 self::clean_children($node, $sized);
                 while ($node->firstChild) {
@@ -134,7 +163,27 @@ final class html_sanitiser {
             if ($style !== '') {
                 $clean->setAttribute('style', $style);
             }
+            if ($list) {
+                self::drop_leading_break($clean);
+            }
             $parent->replaceChild($clean, $node);
+        }
+    }
+
+    /**
+     * Removes the line break a block starts with, if it does.
+     *
+     * @param \DOMElement $block the block, already cleaned
+     */
+    private static function drop_leading_break(\DOMElement $block): void {
+        foreach ($block->childNodes as $node) {
+            if ($node instanceof \DOMText && trim($node->data) === '') {
+                continue;
+            }
+            if ($node->nodeName === 'br') {
+                $block->removeChild($node);
+            }
+            return;
         }
     }
 

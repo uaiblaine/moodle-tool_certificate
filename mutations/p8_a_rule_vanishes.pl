@@ -1,0 +1,1 @@
+s/\$tag === 'hr'/false/;

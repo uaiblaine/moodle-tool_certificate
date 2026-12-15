@@ -84,6 +84,7 @@ $string['text'] = 'Text';
 $string['text_help'] = 'The text of the paragraph, in HTML, with variables for the values the certificate prints.
 
 * **Formatting**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt;, &lt;span&gt;, &lt;p&gt;, &lt;div&gt;, and &lt;br&gt; for a line break (a line break typed in the text is not one).
+* **Titles, lists and tables**: they keep their lines (a title, a list item, a table row) but not their look: no title size, bullets or borders. For a title, set the size and weight in a style.
 * **Styles**: the style attribute may set color, font-weight, font-style, text-decoration, text-align, text-transform, line-height and a relative font-size (120% or 1.2em); anything else, images and links included, is removed.
 * **Variables**: {{group:name}}, such as {{user:fullname}}, chosen in "Insert a variable". Each prints the value of the person the certificate is for, whoever or whatever issues it.
 
