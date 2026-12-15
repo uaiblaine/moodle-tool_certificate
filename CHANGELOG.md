@@ -2,6 +2,9 @@
 
 ## Unreleased
 ### Security
+- The issue lists of a template and of a course may be sorted by a user's name fields and the identity fields the
+  viewer may see there, and by no other user field: the email the lists select for the avatar is not a sort key when
+  the viewer may not see it, since the order would tell it
 - Issuing by hand: the user selector of the issue form offers, for a course template, only the users actively
   enrolled in the course, and in a course with separate groups only the members of the teacher's own groups unless
   they access all groups; it shows identity fields and full names as the template's context allows, and returns at

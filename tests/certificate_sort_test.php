@@ -136,4 +136,75 @@ final class certificate_sort_test extends \advanced_testcase {
         }
         $_GET = [];
     }
+
+    /**
+     * A list that joins the user may be sorted by the name fields and the identity fields the viewer sees, and by no
+     * other user field, including the picture fields the list selects without showing them.
+     */
+    public function test_a_sort_by_a_user_field_follows_what_the_viewer_sees(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('showuseridentity', 'email');
+        $generator = self::getDataGenerator()->get_plugin_generator('tool_certificate');
+        $course = self::getDataGenerator()->create_course();
+        $teacher = self::getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $zeta = self::getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => 'Zeta',
+            'email' => 'a@example.com']);
+        $alpha = self::getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => 'Alpha',
+            'email' => 'z@example.com']);
+        $template = $generator->create_template((object) ['name' => 'Sorted']);
+        foreach ([$zeta, $alpha] as $user) {
+            $template->issue_certificate((int) $user->id, null, [], 'mod_sorted', $course->id);
+        }
+        $context = \context_course::instance($course->id);
+        $order = fn(string $sort): array => array_map(
+            fn($issue) => (int) $issue->userid,
+            array_values(certificate::get_issues_for_course(
+                $template->get_id(),
+                (int) $course->id,
+                'mod_sorted',
+                NOGROUPS,
+                null,
+                0,
+                10,
+                $sort
+            ))
+        );
+        $refused = function (string $sort) use ($order): void {
+            try {
+                $order($sort);
+                $this->fail("Accepted: $sort");
+            } catch (\coding_exception $e) {
+                $this->assertStringContainsString('sort', $e->getMessage());
+            }
+        };
+
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('moodle/site:viewuseridentity', $context));
+        $this->assertSame([(int) $alpha->id, (int) $zeta->id], $order('u.lastname ASC'));
+        $this->assertSame([(int) $zeta->id, (int) $alpha->id], $order('lastname DESC, u.firstname'));
+        $this->assertSame([(int) $zeta->id, (int) $alpha->id], $order('u.email ASC'));
+        $refused('u.picture');
+        $refused('u.code');
+
+        // The same teacher, without the identity fields: the email is still selected for the avatar, never sortable.
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('moodle/site:viewuseridentity', CAP_PROHIBIT, $roleid, $context->id);
+        $this->assertFalse(has_capability('moodle/site:viewuseridentity', $context));
+        $refused('u.email ASC');
+        $refused('email');
+        $this->assertSame([(int) $alpha->id, (int) $zeta->id], $order('u.lastname ASC'));
+
+        // The template's list reads its identity fields in the system context.
+        $this->setAdminUser();
+        $issues = certificate::get_issues_for_template($template->get_id(), 0, 10, 'u.email DESC');
+        $this->assertSame([(int) $alpha->id, (int) $zeta->id], array_map(fn($i) => (int) $i->userid, array_values($issues)));
+        // A user field is no column of the user's own list, which does not join the user.
+        try {
+            certificate::get_issues_for_user((int) $zeta->id, 0, 10, 'u.lastname');
+            $this->fail('The user list accepted a user field');
+        } catch (\coding_exception $e) {
+            $this->assertStringContainsString('sort', $e->getMessage());
+        }
+    }
 }
