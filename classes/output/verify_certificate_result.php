@@ -46,14 +46,19 @@ class verify_certificate_result implements renderable, templatable {
     public $userprofileurl;
 
     /**
-     * @var string The user's fullname.
+     * @var string The user's fullname, plain text.
      */
     public $userfullname;
 
     /**
-     * @var string The certificate's name.
+     * @var string The certificate's name, as stored.
      */
     public $certificatename;
+
+    /**
+     * @var \context The context of the certificate's template, where its name is formatted.
+     */
+    protected $context;
 
     /**
      * @var string The time the issue was created.
@@ -93,6 +98,9 @@ class verify_certificate_result implements renderable, templatable {
         $this->userprofileurl = new \moodle_url('/user/view.php', ['id' => $issue->userid]);
         $this->userfullname = @json_decode($issue->data, true)['userfullname'];
         $this->certificatename = $issue->certificatename;
+        $this->context = !empty($issue->contextid)
+            ? \context::instance_by_id((int) $issue->contextid, IGNORE_MISSING) ?: \context_system::instance()
+            : \context_system::instance();
         $strftimedatetime = get_string("strftimedatetime", "langconfig");
         $this->timecreated = userdate($issue->timecreated, $strftimedatetime);
         $this->expires = $issue->expires > 0
@@ -114,11 +122,12 @@ class verify_certificate_result implements renderable, templatable {
         $table->attributes['class'] = 'admintable generaltable mb-2';
         $fullnamerow = new html_table_row([
             new html_table_cell(get_string('fullname')),
-            new html_table_cell($this->userfullname),
+            // The table prints its cells as HTML: each text is escaped here, once.
+            new html_table_cell(s((string) $this->userfullname)),
         ]);
         $certificaterow = new html_table_row([
             new html_table_cell(get_string('certificate', 'tool_certificate')),
-            new html_table_cell($this->certificatename),
+            new html_table_cell(format_string($this->certificatename, true, ['context' => $this->context])),
         ]);
         $issuedrow = new html_table_row([
             new html_table_cell(get_string('issueddate', 'tool_certificate')),

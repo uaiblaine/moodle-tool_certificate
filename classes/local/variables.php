@@ -46,10 +46,12 @@ final class variables {
     /**
      * Returns every variable the installed plugins declare.
      *
+     * @param \context|null $context the context of the template the variables are offered for: whether an author may
+     *     choose one is decided in it ({@see variable::is_listed()}); null for no one template
      * @return variable[] keyed by their key, in the order the plugins declared them
      */
-    public static function get_all(): array {
-        $hook = new collect_variables();
+    public static function get_all(?\context $context = null): array {
+        $hook = new collect_variables($context);
         $manager = \core\di::get(\core\hook\manager::class);
         // Core calls a subplugin's callback whether or not the administrator disabled it, so the disabled element types
         // are left out here: their variables are neither offered nor printed, as their elements are not.

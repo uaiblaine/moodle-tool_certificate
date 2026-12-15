@@ -85,6 +85,7 @@ class element extends persistent_exporter {
     protected static function define_other_properties(): array {
         return [
             'displayname' => ['type' => PARAM_NOTAGS],
+            'edittitle' => ['type' => PARAM_NOTAGS],
             'editablename' => ['type' => inplace_editable::class],
             'elementtype' => ['type' => PARAM_NOTAGS],
             'movetitle' => ['type' => PARAM_NOTAGS],
@@ -106,6 +107,8 @@ class element extends persistent_exporter {
         $pluginname = 'certificateelement_' . $this->persistent->get('element');
         return [
             'displayname' => $element->get_display_name(),
+            // Built here, plain, for the template to escape once: core's string helper would print it unescaped.
+            'edittitle' => get_string('editelement', 'tool_certificate', $element->get_display_name()),
             'editablename' => $element->get_inplace_editable()->export_for_template($output),
             'elementtype' => get_string('pluginname', $pluginname),
             'movetitle' => get_string('changeelementsequence', 'tool_certificate'),

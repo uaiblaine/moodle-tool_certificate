@@ -30,14 +30,16 @@
     {
         "id": 1,
         "title": "Page 1",
+        "pagenumber": 1,
+        "edittitle": "Edit page 1",
         "editlabel": "Edit",
         "deletelabel": "Delete",
         "pagelayout": "Page layout editor",
         "haselements": 1,
         "elements": [
-            {"name": "Element1", "type": "Type1", "id": 1},
-            {"name": "Element2", "type": "Type2", "id": 2},
-            {"name": "Element3", "type": "Type3", "id": 3}
+            {"name": "Element1", "type": "Type1", "id": 1, "displayname": "Element1", "edittitle": "Edit 'Element1'"},
+            {"name": "Element2", "type": "Type2", "id": 2, "displayname": "Element2", "edittitle": "Edit 'Element2'"},
+            {"name": "Element3", "type": "Type3", "id": 3, "displayname": "Element3", "edittitle": "Edit 'Element3'"}
         ]
     }
 }}
@@ -65,7 +67,7 @@
                     {{#pix}} i/down, core {{/pix}}
                 </a>
                 {{/movedownurl}}
-                <a class="btn btn-icon icon-no-margin text-primary" data-action="editpage" href="#" data-id="{{id}}" data-pagenumber="{{pagenumber}}" title="{{#str}}editpage, tool_certificate, {{pagenumber}}{{/str}}">
+                <a class="btn btn-icon icon-no-margin text-primary" data-action="editpage" href="#" data-id="{{id}}" data-pagenumber="{{pagenumber}}" title="{{edittitle}}">
                     {{#pix}} i/settings, core {{/pix}}
                 </a>
                 {{#deleteurl}}

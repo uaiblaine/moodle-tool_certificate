@@ -85,7 +85,7 @@ $string['text_help'] = 'O texto do parágrafo, em HTML, com variáveis para os v
 
 * **Formatação**: &lt;b&gt;, &lt;strong&gt;, &lt;i&gt;, &lt;em&gt;, &lt;u&gt;, &lt;sup&gt;, &lt;sub&gt;, &lt;small&gt;, &lt;span&gt;, &lt;p&gt;, &lt;div&gt;, e &lt;br&gt; para quebrar a linha (uma quebra de linha digitada no texto não quebra).
 * **Títulos, listas e tabelas**: as linhas são mantidas (um título, um item de lista, uma linha de tabela), mas não a aparência: sem tamanho de título, marcadores ou bordas. Para um título, defina o tamanho e o peso em um estilo.
-* **Estilos**: o atributo style pode definir color, font-weight, font-style, text-decoration, text-align, text-transform, line-height e um font-size relativo (120% ou 1.2em); qualquer outra coisa, inclusive imagens e links, é removida.
+* **Estilos**: o atributo style pode definir color, font-weight, font-style, text-decoration, text-align, text-transform, line-height (0.5 ou mais) e um font-size relativo de 25% a 500% (120% ou 1.2em); qualquer outra coisa, inclusive imagens e links, é removida.
 * **Variáveis**: {{grupo:nome}}, como {{user:fullname}}, escolhidas em "Inserir uma variável". Cada uma imprime o valor da pessoa a quem o certificado se destina, seja quem ou o que for que o emita.
 
 **Exemplo**: A escola certifica que&lt;br&gt;&lt;b&gt;{{user:fullname}}&lt;/b&gt;&lt;br&gt;concluiu o curso {{field:coursefullname}} em {{field:coursecompletiondate}}.';

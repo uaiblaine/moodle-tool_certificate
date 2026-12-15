@@ -142,6 +142,12 @@ class issues extends external_api {
         return null;
     }
 
+    /** @var int the most users one selector request returns: the form's selector asks for one more than it lists */
+    public const MAX_POTENTIAL_USERS = 101;
+
+    /** @var int the most characters of a search the selector reads */
+    public const MAX_SEARCH_LENGTH = 100;
+
     /**
      * Parameters for the users selector WS.
      * @return external_function_parameters
@@ -151,18 +157,29 @@ class issues extends external_api {
             'search' => new external_value(PARAM_NOTAGS, 'Search string', VALUE_REQUIRED),
             'itemid' => new external_value(PARAM_INT, 'Item id', VALUE_REQUIRED),
             'limitfrom' => new external_value(PARAM_INT, 'The number to start getting the users from', VALUE_DEFAULT, 0),
-            'limitnum' => new external_value(PARAM_INT, 'The number of users to get', VALUE_DEFAULT, 0),
+            'limitnum' => new external_value(
+                PARAM_INT,
+                'The number of users to get, at most ' . self::MAX_POTENTIAL_USERS . '; 0 means that many',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
     /**
-     * User selector.
+     * The users the issue form's selector offers: the template's candidates ({@see template::get_issuable_users_sql()})
+     * who hold no certificate of it that is still valid.
+     *
+     * Names and identity fields are shown as the template's context allows, and a request returns at most
+     * {@see self::MAX_POTENTIAL_USERS} users, whatever limit it asks.
      *
      * @param string $search
-     * @param int $itemid
+     * @param int $itemid the template id
      * @param int $limitfrom Amount of records to skip.
      * @param int $limitnum Amount of records to fetch.
      * @return array
+     * @throws \required_capability_exception when the user may not issue the template, and alike when there is no such
+     *     template, so the service tells nobody which ids exist
      */
     public static function potential_users_selector(
         string $search,
@@ -176,32 +193,34 @@ class issues extends external_api {
             self::potential_users_selector_parameters(),
             ['search' => $search, 'itemid' => $itemid, 'limitfrom' => $limitfrom, 'limitnum' => $limitnum]
         );
-        $search = $params['search'];
-        $itemid = $params['itemid'];
-        $limitfrom = $params['limitfrom'];
-        $limitnum = $params['limitnum'];
+        $search = \core_text::substr(trim($params['search']), 0, self::MAX_SEARCH_LENGTH);
+        $itemid = (int) $params['itemid'];
+        $limitfrom = max(0, (int) $params['limitfrom']);
+        $limitnum = (int) $params['limitnum'];
+        $limitnum = ($limitnum > 0 && $limitnum < self::MAX_POTENTIAL_USERS) ? $limitnum : self::MAX_POTENTIAL_USERS;
 
-        $context = \context_system::instance();
-        self::validate_context($context);
+        // The system context, as the other services of the plugin: validating a course template's context would run
+        // require_login() on the course, which lets a teacher whose enrolment lapsed in as a guest.
+        self::validate_context(\context_system::instance());
 
-        $template = \tool_certificate\template::instance($itemid);
-        external_api::validate_context($template->get_context());
-
-        if ($template->can_issue_to_anybody()) {
-            $where = \tool_certificate\certificate::get_users_subquery();
-            $where .= ' AND (ci.id IS NULL OR (ci.expires > 0 AND ci.expires < :now))';
-        } else {
-            throw new \required_capability_exception($context, 'tool/certificate:issue', 'nopermissions', 'error');
+        if ($itemid <= 0 || !$DB->record_exists('tool_certificate_templates', ['id' => $itemid])) {
+            throw self::issue_not_allowed();
         }
+        $template = \tool_certificate\template::instance($itemid);
+        if (!$template->can_issue_to_anybody()) {
+            throw self::issue_not_allowed();
+        }
+        $context = $template->get_context();
 
+        [$issuablesql, $issuableparams] = $template->get_issuable_users_sql('u');
         $join = ' LEFT JOIN {tool_certificate_issues} ci ON u.id = ci.userid AND ci.templateid = :templateid';
-
-        $params = [];
+        $where = $issuablesql . ' AND (ci.id IS NULL OR (ci.expires > 0 AND ci.expires < :now))';
+        $params = $issuableparams;
         $params['templateid'] = $itemid;
         $params['now'] = \core\di::get(\core\clock::class)->time();
 
         $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-        // Custom user profile fields are not supported (MDL-70456).
+        // Custom user profile fields are not supported (MDL-70456). The identity fields the template's context shows.
         $extrasearchfields = \core_user\fields::get_identity_fields($context, false);
 
         if (in_array('email', $extrasearchfields)) {
@@ -210,7 +229,7 @@ class issues extends external_api {
             $fields .= ', null AS email';
         }
 
-        [$wheresql, $whereparams] = users_search_sql($search, 'u', true, $extrasearchfields);
+        [$wheresql, $whereparams] = users_search_sql($search, 'u', USER_SEARCH_CONTAINS, $extrasearchfields);
         $query = "SELECT u.id, $fields
             FROM {user} u $join
             WHERE ($where) AND $wheresql";

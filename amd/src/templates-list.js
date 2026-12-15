@@ -20,8 +20,20 @@
  * @copyright  2019 Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define(['jquery', 'core_form/modalform', 'core/notification', 'core/str', 'core/ajax', 'core/toast'],
-function($, ModalForm, Notification, Str, Ajax, {add: addToast}) {
+define(['jquery', 'core_form/modalform', 'core/notification', 'core/str', 'core/ajax', 'core/toast', 'core/mustache'],
+function($, ModalForm, Notification, Str, Ajax, {add: addToast}, Mustache) {
+
+    /**
+     * The name a link carries, escaped for the HTML of a confirmation's text.
+     *
+     * The attribute holds the name as typed; the lang string it is put into is shown as HTML.
+     *
+     * @param {jQuery} link
+     * @return {String}
+     */
+    var escapedName = function(link) {
+        return Mustache.escape(link.attr('data-name') || '');
+    };
 
     /**
      * Display modal form
@@ -115,7 +127,7 @@ function($, ModalForm, Notification, Str, Ajax, {add: addToast}) {
         const templateId = $(e.currentTarget).attr('data-id');
         Str.get_strings([
             {key: 'confirm', component: 'moodle'},
-            {key: 'duplicatetemplateconfirm', component: 'tool_certificate', param: $(e.currentTarget).attr('data-name')},
+            {key: 'duplicatetemplateconfirm', component: 'tool_certificate', param: escapedName($(e.currentTarget))},
             {key: 'duplicate', component: 'tool_certificate'},
             {key: 'cancel', component: 'moodle'}
         ]).done(function(s) {
@@ -136,7 +148,7 @@ function($, ModalForm, Notification, Str, Ajax, {add: addToast}) {
         const templateId = $(e.currentTarget).attr('data-id');
         Str.get_strings([
             {key: 'confirm', component: 'moodle'},
-            {key: 'deletetemplateconfirm', component: 'tool_certificate', param: $(e.currentTarget).attr('data-name')},
+            {key: 'deletetemplateconfirm', component: 'tool_certificate', param: escapedName($(e.currentTarget))},
             {key: 'delete', component: 'moodle'},
             {key: 'cancel', component: 'moodle'}
         ]).done(function(s) {

@@ -29,22 +29,24 @@
     Example context (json):
     {
         "pages": [
-            {"id": 1, "title": "Page 1"},
+            {"id": 1, "title": "Page 1", "pagenumber": 1, "edittitle": "Edit page 1"},
             {
                 "id": 2,
                 "title": "Page 2",
+                "pagenumber": 2,
+                "edittitle": "Edit page 2",
                 "editlabel": "Edit",
                 "deletelabel": "Delete",
                 "pagelayout": "Page layout editor",
                 "haselements": 1,
                 "elements": [
-                    {"name": "Element1", "type": "Type1", "id": 1},
-                    {"name": "Element2", "type": "Type2", "id": 2},
-                    {"name": "Element3", "type": "Type3", "id": 3}
+                    {"name": "Element1", "type": "Type1", "id": 1, "displayname": "Element1", "edittitle": "Edit 'Element1'"},
+                    {"name": "Element2", "type": "Type2", "id": 2, "displayname": "Element2", "edittitle": "Edit 'Element2'"},
+                    {"name": "Element3", "type": "Type3", "id": 3, "displayname": "Element3", "edittitle": "Edit 'Element3'"}
                 ]
             },
-            {"id": 3, "title": "Page 3"},
-            {"id": 4, "title": "Page 4"}
+            {"id": 3, "title": "Page 3", "pagenumber": 3, "edittitle": "Edit page 3"},
+            {"id": 4, "title": "Page 4", "pagenumber": 4, "edittitle": "Edit page 4"}
         ]
     }
 }}

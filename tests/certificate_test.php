@@ -662,4 +662,21 @@ final class certificate_test extends advanced_testcase {
         // Control: the file within the limit is saved.
         $this->assertSame(['small.png'], $names);
     }
+
+    /**
+     * A search for templates reads `%` and `_` as the characters they are, not as wildcards.
+     */
+    public function test_a_template_search_reads_wildcards_as_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = self::getDataGenerator()->get_plugin_generator('tool_certificate');
+        $percent = $generator->create_template((object) ['name' => '100% attendance']);
+        $generator->create_template((object) ['name' => 'Plain one']);
+        $generator->create_template((object) ['name' => 'Another one']);
+
+        $this->assertSame([$percent->get_id()], array_map('intval', array_keys(certificate::get_potential_certificates('%'))));
+        $this->assertSame([], certificate::get_potential_certificates('_'));
+        // Control: an ordinary word matches by its letters.
+        $this->assertCount(2, certificate::get_potential_certificates('one'));
+    }
 }

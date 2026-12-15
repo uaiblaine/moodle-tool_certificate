@@ -434,12 +434,16 @@ abstract class element {
     /**
      * Get element display name
      *
+     * Plain by default, for a sink that escapes it (a Mustache double stash, an attribute html_writer writes);
+     * escaped for one that prints it as HTML.
+     *
+     * @param bool $escape whether the name is escaped for HTML
      * @return string
      */
-    public function get_display_name(): string {
+    public function get_display_name(bool $escape = false): string {
         $name = $this->persistent->get('name');
         if (strlen($name)) {
-            return format_string($this->get_name(), true, ['escape' => false]);
+            return format_string($this->get_name(), true, ['escape' => $escape]);
         } else {
             return $this->get_element_type_name();
         }
@@ -450,16 +454,16 @@ abstract class element {
      * @return inplace_editable
      */
     public function get_inplace_editable(): inplace_editable {
-        $formattedname = $this->get_display_name();
+        // The display value is printed as HTML; the label goes through the template's escaping.
         return new \core\output\inplace_editable(
             'tool_certificate',
             'elementname',
             $this->get_id(),
             true,
-            $formattedname,
+            $this->get_display_name(true),
             $this->get_name(),
             get_string('editelementname', 'tool_certificate'),
-            get_string('newvaluefor', 'form', $formattedname)
+            get_string('newvaluefor', 'form', $this->get_display_name())
         );
     }
 

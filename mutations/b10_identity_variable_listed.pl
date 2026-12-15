@@ -1,1 +1,1 @@
-s/element::author_can_choose_somewhere\(\$column\)/true/;
+s/\$chosen\(\(string\) \$column\)/true/;

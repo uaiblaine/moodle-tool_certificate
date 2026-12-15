@@ -95,7 +95,8 @@ class element extends \tool_certificate\element {
             get_string('insertvariable', $component),
             // An empty first choice of its own: core's template of this element drops its "Choose..." option, and a
             // select whose first variable is already chosen sends no change when that variable is picked.
-            ['' => ['' => get_string('choosedots')]] + variables::get_options(self::offered_variables())
+            ['' => ['' => get_string('choosedots')]]
+                + variables::get_options(self::offered_variables($this->get_template()->get_context()))
         );
         $mform->setType('insertvariable', PARAM_RAW);
         $mform->addHelpButton('insertvariable', 'insertvariable', $component);
@@ -184,7 +185,7 @@ class element extends \tool_certificate\element {
         $text = (string) ($data['text'] ?? '');
         if (\core_text::strlen($text) > self::MAX_TEXT_LENGTH) {
             $errors['text'] = get_string('errortextlength', $component, self::MAX_TEXT_LENGTH);
-        } else if ($invalid = self::find_invalid_variables($text)) {
+        } else if ($invalid = self::find_invalid_variables($text, $this->get_template()->get_context())) {
             $errors['text'] = get_string('errorvariables', $component, s(implode(', ', $invalid)));
         }
 
@@ -225,11 +226,12 @@ class element extends \tool_certificate\element {
      * a new course custom field, would declare no `field:` variable for them. The fields are created here first,
      * as the dynamic fields element does for its own list.
      *
+     * @param \context $context the template's context, where the listeners decide what its author may choose
      * @return \tool_certificate\local\variable[] the variables, keyed by key
      */
-    private static function offered_variables(): array {
+    private static function offered_variables(\context $context): array {
         issue_handler::create()->create_custom_fields_if_not_exist();
-        return variables::get_all();
+        return variables::get_all($context);
     }
 
     /**
@@ -242,10 +244,11 @@ class element extends \tool_certificate\element {
      * so one mistake is not listed twice in two spellings.
      *
      * @param string $text the text
+     * @param \context $context the template's context
      * @return string[] the invalid ones, without duplicates
      */
-    private static function find_invalid_variables(string $text): array {
-        $variables = self::offered_variables();
+    private static function find_invalid_variables(string $text, \context $context): array {
+        $variables = self::offered_variables($context);
         return variables::find_invalid($text, $variables)
             ?: variables::find_invalid(self::unfiltered_html($text), $variables);
     }

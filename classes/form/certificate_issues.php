@@ -40,15 +40,26 @@ use tool_certificate\certificate as certificate_manager;
 class certificate_issues extends dynamic_form {
     /** @var template */
     protected $template;
+    /** @var bool whether the submission carried a list in the users field */
+    protected $listposted = false;
 
     /**
      * Get template
      *
+     * A posted id that names no template gives a template with no id, which nobody may issue: this runs before the
+     * access check, and a missing-record exception would tell who asks which ids exist.
+     *
      * @return template
      */
     protected function get_template(): template {
+        global $DB;
         if ($this->template === null) {
-            $this->template = template::instance($this->_ajaxformdata['tid']);
+            $tid = $this->_ajaxformdata['tid'] ?? 0;
+            $tid = is_scalar($tid) ? clean_param($tid, PARAM_INT) : 0;
+            if ($tid <= 0 || !$DB->record_exists('tool_certificate_templates', ['id' => $tid])) {
+                $tid = 0;
+            }
+            $this->template = template::instance($tid);
         }
         return $this->template;
     }
@@ -62,6 +73,14 @@ class certificate_issues extends dynamic_form {
 
         $mform->addElement('hidden', 'tid');
         $mform->setType('tid', PARAM_INT);
+
+        // A list in place of a user id is taken out of the posted data, which the element would print as an option, and
+        // {@see self::validation()} refuses the submission.
+        $posted = $this->_ajaxformdata['users'] ?? null;
+        if (is_array($posted) && array_filter($posted, 'is_scalar') !== $posted) {
+            $this->listposted = true;
+            $this->_ajaxformdata['users'] = array_filter($posted, 'is_scalar');
+        }
 
         // Users.
         $options = [
@@ -78,10 +97,15 @@ class certificate_issues extends dynamic_form {
 
     /**
      * Returns context where this form is used
+     *
+     * The system context: validating the template's course would log the caller into it (a teacher whose enrolment
+     * lapsed in as a guest), and answer a user outside it differently from one who asks for a template that does not
+     * exist. {@see self::check_access_for_dynamic_submission()} decides in the template's own context.
+     *
      * @return context
      */
     protected function get_context_for_dynamic_submission(): context {
-        return $this->get_template()->get_context();
+        return \context_system::instance();
     }
 
     /**
@@ -98,9 +122,73 @@ class certificate_issues extends dynamic_form {
     }
 
     /**
+     * Refuses a submission that names more users than {@see template::MAX_USERS_PER_ISSUE}, or a user the template may
+     * not be issued to by hand ({@see template::get_issuable_users_sql()}).
+     *
+     * Decided before any certificate is issued. A user id that names nobody gets the answer of a refused one.
+     *
+     * @param array $data the submitted data
+     * @param array $files the submitted files
+     * @return array errors keyed by field
+     */
+    public function validation($data, $files) {
+        global $DB;
+        $errors = parent::validation($data, $files);
+
+        $posted = $data['users'] ?? [];
+        $posted = is_array($posted) ? $posted : [$posted];
+        if (count($posted) > template::MAX_USERS_PER_ISSUE) {
+            $errors['users'] = get_string('toomanyuserstoissue', 'tool_certificate', template::MAX_USERS_PER_ISSUE);
+            return $errors;
+        }
+        if ($this->listposted) {
+            // A list in place of an id names no user either.
+            $errors['users'] = get_string('usersnotissuable', 'tool_certificate');
+            return $errors;
+        }
+        $userids = $this->get_posted_users($posted);
+        if (!$posted) {
+            return $errors;
+        }
+        if (count(array_unique(array_map('strval', $posted))) !== count($userids)) {
+            // A value that does not read as a user id names no user: refused as a user who may not get the certificate.
+            $errors['users'] = get_string('usersnotissuable', 'tool_certificate');
+            return $errors;
+        }
+        [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'issueuser');
+        [$issuablesql, $issuableparams] = $this->get_template()->get_issuable_users_sql('u');
+        $issuable = $DB->count_records_sql(
+            "SELECT COUNT(1) FROM {user} u WHERE u.id {$insql} AND {$issuablesql}",
+            $inparams + $issuableparams
+        );
+        if ((int) $issuable !== count($userids)) {
+            $errors['users'] = get_string('usersnotissuable', 'tool_certificate');
+        }
+        return $errors;
+    }
+
+    /**
+     * The distinct user ids a submission names; a value that does not read as an id is dropped.
+     *
+     * @param array $posted the values of the users field
+     * @return int[]
+     */
+    protected function get_posted_users(array $posted): array {
+        $userids = [];
+        foreach ($posted as $value) {
+            $userid = clean_param($value, PARAM_INT);
+            if ((string) $userid === trim((string) $value) && $userid > 0) {
+                $userids[$userid] = $userid;
+            }
+        }
+        return array_values($userids);
+    }
+
+    /**
      * Process the form submission, used if form was submitted via AJAX
      *
      * This method can return scalar values or arrays that can be json-encoded, they will be passed to the caller JS.
+     * Only a submission {@see self::validation()} accepted gets here.
      *
      * @return int number of issues created
      */
@@ -113,7 +201,7 @@ class certificate_issues extends dynamic_form {
             $data->expirydateabsolute,
             $data->expirydaterelative
         );
-        foreach ($data->users as $userid) {
+        foreach ($this->get_posted_users((array) $data->users) as $userid) {
             if ($this->get_template()->can_issue($userid)) {
                 $result = $this->get_template()->issue_certificate($userid, $expirydate);
                 if ($result) {

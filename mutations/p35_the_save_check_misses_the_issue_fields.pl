@@ -1,1 +1,1 @@
-s/\$variables = self::offered_variables\(\);/\$variables = variables::get_all();/;
+s/\$variables = self::offered_variables\(\$context\);/\$variables = variables::get_all();/;

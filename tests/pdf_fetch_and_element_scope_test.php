@@ -654,4 +654,54 @@ final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
         $this->assertTrue(variables::get_all()['user:email']->is_listed());
         $this->assertTrue(variables::get_all()['user:profile_secret']->is_listed());
     }
+
+    /**
+     * A paragraph offers and accepts a user variable as the template's own context allows, not as any other category
+     * the author manages does.
+     */
+    public function test_a_paragraph_offers_user_variables_by_the_template_context(): void {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->getDataGenerator()->create_custom_profile_field(['datatype' => 'text', 'shortname' => 'secret',
+            'name' => 'Secret', 'visible' => PROFILE_VISIBLE_PRIVATE]);
+        \availability_profile\condition::wipe_static_cache();
+        $open = $this->getDataGenerator()->create_category();
+        $closed = $this->getDataGenerator()->create_category();
+        $this->setAdminUser();
+        $opentemplate = $this->certgenerator->create_template((object) ['name' => 'Open', 'categoryid' => $open->id]);
+        $closedtemplate = $this->certgenerator->create_template((object) ['name' => 'Closed', 'categoryid' => $closed->id]);
+        $openpage = $this->certgenerator->create_page($opentemplate)->get_id();
+        $closedpage = $this->certgenerator->create_page($closedtemplate)->get_id();
+
+        // An author who manages both categories and sees every profile detail in only one of them.
+        $roleid = create_role('Template author', 'templateauthor', '');
+        assign_capability('tool/certificate:manage', CAP_ALLOW, $roleid, \context_system::instance()->id);
+        $author = $this->getDataGenerator()->create_user();
+        foreach ([$open, $closed] as $category) {
+            role_assign($roleid, $author->id, \context_coursecat::instance($category->id)->id);
+        }
+        $detailsroleid = create_role('Details reader', 'detailsreader', '');
+        assign_capability('moodle/user:viewalldetails', CAP_ALLOW, $detailsroleid, \context_system::instance()->id);
+        role_assign($detailsroleid, $author->id, \context_coursecat::instance($open->id)->id);
+        $this->setUser($author);
+        // The convenient fact: the author may choose the field somewhere.
+        $this->assertTrue(\certificateelement_userfield\element::author_can_choose_somewhere(
+            (string) $DB->get_field('user_info_field', 'id', ['shortname' => 'secret'])
+        ));
+
+        $fields = ['name' => 'P', 'text' => 'Secret: {{user:profile_secret}}', 'font' => 'freesans', 'fontsize' => 12,
+            'colour' => '#000000', 'posx' => 0, 'posy' => 0, 'width' => 100, 'refpoint' => 0];
+        $closedargs = ['pageid' => $closedpage, 'element' => 'paragraph'];
+        $menu = (new edit_element_form(null, null, 'post', '', [], true, $closedargs, true))->render();
+        $this->assertStringNotContainsString('{{user:profile_secret}}', $menu);
+        $this->assertFalse($this->submit_element($closedargs, $fields)['submitted']);
+        $this->assertSame(0, $DB->count_records('tool_certificate_elements', ['pageid' => $closedpage]));
+
+        // Control: the template of the category where the author sees every detail offers and saves it.
+        $openargs = ['pageid' => $openpage, 'element' => 'paragraph'];
+        $menu = (new edit_element_form(null, null, 'post', '', [], true, $openargs, true))->render();
+        $this->assertStringContainsString('{{user:profile_secret}}', $menu);
+        $this->assertTrue($this->submit_element($openargs, $fields)['submitted']);
+        $this->assertSame(1, $DB->count_records('tool_certificate_elements', ['pageid' => $openpage]));
+    }
 }

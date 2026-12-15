@@ -733,10 +733,11 @@ final class template_test extends advanced_testcase {
             /**
              * Fails as a PDF can fail midway, after the language was forced.
              *
+             * @param bool $escape unused
              * @return string
              * @throws \moodle_exception always
              */
-            public function get_formatted_name() {
+            public function get_formatted_name(bool $escape = false): string {
                 global $SESSION;
                 $this->forcedlanguage = $SESSION->forcelang ?? null;
                 throw new \moodle_exception('error');

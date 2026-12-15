@@ -165,6 +165,7 @@ class plugin_manager {
      * @param string $plugin - The plugin to hide
      */
     public function hide_plugin($plugin) {
+        $this->require_installed($plugin);
         set_config('disabled', 1, 'certificateelement_' . $plugin);
         \core_plugin_manager::reset_caches();
         redirect($this->pageurl);
@@ -176,9 +177,25 @@ class plugin_manager {
      * @param string $plugin - The plugin to show
      */
     public function show_plugin($plugin) {
+        $this->require_installed($plugin);
         set_config('disabled', 0, 'certificateelement_' . $plugin);
         \core_plugin_manager::reset_caches();
         redirect($this->pageurl);
+    }
+
+    /**
+     * Refuses a name that is no installed element type, before anything is written.
+     *
+     * A name that is not in the list would otherwise get a configuration of its own, or move the first type of the
+     * list in its place.
+     *
+     * @param string|null $plugin the element type's name, without its prefix
+     * @throws \moodle_exception invalidparameter
+     */
+    protected function require_installed($plugin): void {
+        if (!in_array((string) $plugin, $this->get_sorted_plugins_list(), true)) {
+            throw new \moodle_exception('invalidparameter', 'debug');
+        }
     }
 
     /**
@@ -247,6 +264,7 @@ class plugin_manager {
      * @return string The next page to display
      */
     public function move_plugin($plugintomove, $dir) {
+        $this->require_installed($plugintomove);
         // Get a list of the current plugins.
         $plugins = $this->get_sorted_plugins_list();
 

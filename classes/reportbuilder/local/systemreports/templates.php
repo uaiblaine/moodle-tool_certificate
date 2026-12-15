@@ -199,8 +199,8 @@ class templates extends system_report {
             ],
             false,
             new lang_string('duplicate')
-        ))->add_callback(function () {
-            return $this->lasttemplate->can_manage();
+        ))->add_callback(function (stdClass $row): bool {
+            return $this->name_as_shown($row);
         }));
 
         // Regenerate all issued certificates.
@@ -228,9 +228,24 @@ class templates extends system_report {
             ],
             false,
             new lang_string('delete')
-        ))->add_callback(function () {
-            return $this->lasttemplate->can_manage();
+        ))->add_callback(function (stdClass $row): bool {
+            return $this->name_as_shown($row);
         }));
+    }
+
+    /**
+     * Action callback of the links that carry the template's name: puts the name as the page shows it in the row.
+     *
+     * The row holds the name as stored, and an action's ':name' placeholder reads it: a multilang name would reach
+     * the dialogue as its markup. The name is plain, as the script that reads the attribute escapes it once for the
+     * dialogue's HTML.
+     *
+     * @param stdClass $row the clone of the row the action is drawn for
+     * @return bool whether the user may manage the template
+     */
+    protected function name_as_shown(stdClass $row): bool {
+        $row->name = $this->lasttemplate->get_formatted_name();
+        return $this->lasttemplate->can_manage();
     }
 
     /**
@@ -251,7 +266,8 @@ class templates extends system_report {
         global $PAGE;
         $template = $this->lasttemplate;
 
-        $name = $template->get_formatted_name();
+        // Printed as HTML, as a link's text or an inplace editable's display value; the label is escaped by its template.
+        $name = $template->get_formatted_name(true);
         if ($template->can_manage()) {
             $name = html_writer::link($template->edit_url(), $name);
 

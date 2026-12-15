@@ -67,7 +67,8 @@ class category_selector extends dynamic_form {
             get_string(
                 'duplicatetemplateconfirm',
                 'tool_certificate',
-                $this->get_template()->get_formatted_name()
+                // A static element prints its text as HTML.
+                $this->get_template()->get_formatted_name(true)
             )
         );
 
