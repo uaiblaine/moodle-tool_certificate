@@ -387,6 +387,47 @@ final class element_test extends advanced_testcase {
     }
 
     /**
+     * An issue field that no certificate has stored yet is offered and accepted: the form creates it first.
+     */
+    public function test_issue_fields_are_offered_before_any_certificate_is_issued(): void {
+        global $CFG;
+        require_once(__DIR__ . '/fixtures/certificate_fields.php');
+        // The callbacks are read from this cache, so the fixture stands for the issuing components.
+        \cache::make('core', 'plugin_functions')->set(
+            $CFG->allversionshash . '_tool_certificate_fields_libphp',
+            ['tool' => ['certificate' => 'certificateelement_paragraph_fixture_certificate_fields']]
+        );
+        $this->setAdminUser();
+        $data = [
+            'text' => '{{field:coursefullname}}',
+            'fontsize' => 12,
+            'width' => 120,
+            'height' => 40,
+            'lineheight' => 1.25,
+            'overflow' => element::OVERFLOW_VISIBLE,
+        ];
+
+        // Precondition: no certificate has been issued, so there is no such field and no such variable.
+        $handler = issue_handler::create();
+        $this->assertNull($handler->find_field_by_shortname('coursefullname'));
+        $this->assertArrayNotHasKey('field:coursefullname', \tool_certificate\local\variables::get_all());
+
+        $form = $this->get_generator()->create_template_and_edit_element_form('paragraph');
+        // The option of the variables list, not the example the help text gives.
+        $this->assertStringContainsString('value="{{field:coursefullname}}"', $form->render());
+
+        // Saved without the form having been drawn, as a submitted dynamic form is checked.
+        $handler->find_field_by_shortname('coursefullname')->delete();
+        issue_handler::reset_caches();
+        $this->assertNull(issue_handler::create()->find_field_by_shortname('coursefullname'));
+        $this->assertSame([], $form->validation($data, []));
+
+        // Control: a field no component declares is still refused.
+        $errors = $form->validation(['text' => '{{field:nosuchfield}}'] + $data, []);
+        $this->assertSame(['text'], array_keys($errors));
+    }
+
+    /**
      * Settings stored by any path print within their bounds.
      */
     public function test_settings_are_bounded(): void {

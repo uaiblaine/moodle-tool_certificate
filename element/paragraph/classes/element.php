@@ -17,6 +17,7 @@
 namespace certificateelement_paragraph;
 
 use certificateelement_paragraph\local\html_sanitiser;
+use tool_certificate\customfield\issue_handler;
 use tool_certificate\element_helper;
 use tool_certificate\local\variables;
 
@@ -94,7 +95,7 @@ class element extends \tool_certificate\element {
             get_string('insertvariable', $component),
             // An empty first choice of its own: core's template of this element drops its "Choose..." option, and a
             // select whose first variable is already chosen sends no change when that variable is picked.
-            ['' => ['' => get_string('choosedots')]] + variables::get_options(variables::get_all())
+            ['' => ['' => get_string('choosedots')]] + variables::get_options(self::offered_variables())
         );
         $mform->setType('insertvariable', PARAM_RAW);
         $mform->addHelpButton('insertvariable', 'insertvariable', $component);
@@ -218,6 +219,20 @@ class element extends \tool_certificate\element {
     }
 
     /**
+     * The variables an author may write, those of issue fields no certificate has stored yet included.
+     *
+     * The components that store data with an issue create their fields when they first issue, so a new site, or
+     * a new course custom field, would declare no `field:` variable for them. The fields are created here first,
+     * as the dynamic fields element does for its own list.
+     *
+     * @return \tool_certificate\local\variable[] the variables, keyed by key
+     */
+    private static function offered_variables(): array {
+        issue_handler::create()->create_custom_fields_if_not_exist();
+        return variables::get_all();
+    }
+
+    /**
      * Lists what a text writes between double braces that may not be saved.
      *
      * The text is read twice. As stored, so a variable broken by markup the cleaning removes is reported
@@ -230,7 +245,7 @@ class element extends \tool_certificate\element {
      * @return string[] the invalid ones, without duplicates
      */
     private static function find_invalid_variables(string $text): array {
-        $variables = variables::get_all();
+        $variables = self::offered_variables();
         return variables::find_invalid($text, $variables)
             ?: variables::find_invalid(self::unfiltered_html($text), $variables);
     }
