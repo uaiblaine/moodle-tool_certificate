@@ -143,14 +143,15 @@
   are deleted when the course itself is
 - The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
   run continues where it stopped, so nobody is written to twice. The ones that failed are tried again, alone, by the next
-  attempts of the task; a run ends after 100 new failures. The user picture element prints nothing for a deleted user
-  whose context core removed, and a deleted user gets no message
+  attempts of the task; a run ends after 100 new failures. A new request regenerates every certificate it names, whatever
+  an earlier one left undone; only the same request made again before its run starts is not queued twice. The user picture
+  element prints nothing for a deleted user whose context core removed, and a deleted user gets no message
 - WebP images are printed again, as PNG, which keeps their transparency, where PHP's GD library reads WebP. The image and
   digital signature elements and the shared images form refuse a new image a certificate cannot print (a compressed SVG,
   an SVG with a document type, a WebP without that support) instead of leaving it out of the PDF; one stored before stays
-- A template that lived in a course moves to the course's category when the course is deleted, offered to no other course,
-  and one whose context is already gone (moved to the system context by the upgrade) no longer ends the verification page,
-  "My certificates", the app page and custom reports in an error
+- A template that lived in a course moves to the system context when the course is deleted, alone or with its category,
+  offered to no other course, and one whose context is already gone (moved there by the upgrade) no longer ends the
+  verification page, "My certificates", the app page and custom reports in an error
 - Issuing by hand: a user who holds a valid certificate of the template is neither offered nor accepted when they also
   hold an expired one, and two submissions at the same time issue one certificate. A certificate that fails does not stop
   the ones after it, and the form says how many failed

@@ -146,6 +146,10 @@ class regenerate_certificates extends adhoc_task {
     /**
      * Queue the task for the next run.
      *
+     * The same request waiting for its first run is not queued again. Any other request is a run of its own: core would
+     * answer it with the row of an earlier one, which goes on from the progress recorded there (it finds the row by what
+     * was first queued) and leaves the certificates already done as they are.
+     *
      * @param string $actiontype
      * @param int $templateid
      * @param array $issueids
@@ -162,6 +166,15 @@ class regenerate_certificates extends adhoc_task {
         ]);
         $task->set_component('tool_certificate');
         $task->set_userid((int) $USER->id);
-        \core\task\manager::queue_adhoc_task($task, true);
+        foreach (\core\task\manager::get_adhoc_tasks(self::class, false, true) as $waiting) {
+            if (
+                (int) $waiting->get_userid() === (int) $USER->id
+                && $waiting->get_custom_data_as_string() === $task->get_custom_data_as_string()
+                && $waiting->get_attempts_available() > 0
+            ) {
+                return;
+            }
+        }
+        \core\task\manager::queue_adhoc_task($task);
     }
 }

@@ -499,17 +499,22 @@ final class issue_lifecycle_test extends \advanced_testcase {
     }
 
     /**
-     * A template of a deleted course moves to the course's category with its files and values, offered to no other
-     * course, and the certificates issued from it by hand are listed, verified and printed.
+     * A template of a deleted course moves to the system context with its files and values, offered to no other course,
+     * and the certificates issued from it by hand are listed, verified and printed, also when the course goes with its
+     * category.
+     *
+     * @param bool $withcategory whether the course is deleted with everything in the category above its own
      */
-    public function test_a_course_template_outlives_its_course(): void {
+    #[DataProvider('course_deletions_provider')]
+    public function test_a_course_template_outlives_its_course(bool $withcategory): void {
         global $DB;
         $this->redirectMessages();
         $handler = issue_handler::create();
         $handler->ensure_field_exists('programname', 'text', 'Program', true);
         issue_handler::reset_caches();
         $this->setAdminUser();
-        $category = self::getDataGenerator()->create_category();
+        $parent = self::getDataGenerator()->create_category();
+        $category = self::getDataGenerator()->create_category(['parent' => $parent->id]);
         $course = self::getDataGenerator()->create_course(['category' => $category->id]);
         $coursecontext = \context_course::instance($course->id);
         $template = $this->template_with_page(['name' => 'By hand', 'contextid' => $coursecontext->id, 'shared' => 1]);
@@ -525,22 +530,42 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $otherissue = $this->certgenerator->issue($other, $user);
 
         ob_start();
-        delete_course($course->id, false, false);
+        if ($withcategory) {
+            \core_course_category::get($parent->id)->delete_full(false);
+        } else {
+            delete_course($course->id, false, false);
+        }
         ob_end_clean();
 
-        $categorycontext = \context_coursecat::instance($category->id);
+        $this->assertFalse($DB->record_exists('course', ['id' => $course->id]));
+        $this->assertSame(!$withcategory, $DB->record_exists('course_categories', ['id' => $category->id]));
+        $systemcontext = \context_system::instance();
+        $this->assertEquals($systemcontext->id, $DB->get_field(
+            'tool_certificate_templates',
+            'contextid',
+            ['id' => $template->get_id()],
+            MUST_EXIST
+        ));
         $moved = template::instance($template->get_id());
-        $this->assertSame((int) $categorycontext->id, (int) $moved->get_context()->id);
         $this->assertEquals(0, $moved->get_shared());
         $this->assertEquals(1, template::instance($other->get_id())->get_shared());
         $this->assertNotNull(element::instance($element->get_id())->get_file());
         $this->assertSame(
-            [(string) $categorycontext->id],
+            [(string) $systemcontext->id],
             array_map('strval', $DB->get_fieldset_select('customfield_data', 'contextid', 'instanceid = ?', [$issue->id]))
         );
         $this->assertGreaterThan(0, $moved->create_issue_file($issue, true)->get_filesize());
         $this->assertTrue(certificate::verify($issue->code)->success);
         $this->assertTrue($DB->record_exists('tool_certificate_issues', ['id' => $otherissue->id]));
+    }
+
+    /**
+     * The two ways a course is deleted.
+     *
+     * @return array
+     */
+    public static function course_deletions_provider(): array {
+        return ['the course alone' => [false], 'with its category' => [true]];
     }
 
     /**
