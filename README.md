@@ -137,11 +137,12 @@ Security notes
   Turn it off on a site that grants `tool/certificate:verify` to guests or runs several tenants, and rate-limit those
   two pages per IP at the reverse proxy or the WAF: codes keep their historical format, which is no secret on its own.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
-  before any is read.
+  before any is read. A queued request passes over a certificate that another one regenerated since it was made, unless it
+  sends messages and the other sent none, so requests that overlap write once to each holder.
 - **Separate groups.** In a course with separate groups, a teacher who does not access all groups (`moodle/site:accessallgroups`)
   views, regenerates and revokes only the certificates of the members of their own groups. The course certificate
   activity's own group mode decides for the certificates it issued. Verifying a code asks no group.
 - **Personal data.** `tool_certificate_issues` keeps, for each certificate, its holder, template, course, code, dates, the
   component that issued it, whether the holder was notified and whether it was archived, and in `data` the holder's full
-  name as printed and what the issuing plugin stored. They stay until the certificate is revoked, its template or
-  its course is deleted, or a privacy request erases them.
+  name as printed, what the issuing plugin stored and when the certificate was last regenerated and its holder told. They
+  stay until the certificate is revoked, its template or its course is deleted, or a privacy request erases them.

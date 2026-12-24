@@ -36,12 +36,19 @@ class regenerate_certificates extends adhoc_task {
      */
     public const MAX_FAILURES = 100;
 
+    /** @var string the key of an issue's data with the mark of the last regeneration that drew it ({@see self::get_mark()}) */
+    public const DATA_DRAWN = 'tool_certificate:regenerated';
+
+    /** @var string the key of an issue's data with the mark of the last regeneration whose message went out */
+    public const DATA_MESSAGED = 'tool_certificate:regenerationmessaged';
+
     /**
      * Execute the task
      *
      * Each finished issue is recorded in the task's own data (the last id done, the ids that failed), so an attempt
      * after a failure or an interrupted run goes on from there: nobody is written to twice. An issue that fails does
-     * not stop the ones after it; it is tried again, alone, by the next attempts core gives the task.
+     * not stop the ones after it; it is tried again, alone, by the next attempts core gives the task. What another
+     * regeneration did since the request was made is passed over ({@see self::is_done_by()}).
      *
      * @return void
      * @throws \moodle_exception regenerationfailed when an issue failed, so that core tries the task again
@@ -56,8 +63,10 @@ class regenerate_certificates extends adhoc_task {
         $failedids = array_map('intval', (array) ($this->get_custom_data()->failedids ?? []));
 
         if ($actiontype === 'regenerateall') {
-            $where = "templateid = :templateid AND archived = 0 AND id > :lastid";
-            $params = ['templateid' => $templateid, 'lastid' => $lastid];
+            // A certificate issued after the request was drawn, and its holder written to, when it was issued.
+            $maxissueid = (int) ($this->get_custom_data()->maxissueid ?? PHP_INT_MAX);
+            $where = "templateid = :templateid AND archived = 0 AND id > :lastid AND id <= :maxissueid";
+            $params = ['templateid' => $templateid, 'lastid' => $lastid, 'maxissueid' => $maxissueid];
         } else {
             [$insql, $params] = $DB->get_in_or_equal($issueids, SQL_PARAMS_NAMED);
             $where = "id $insql AND archived = 0 AND id > :lastid";
@@ -89,10 +98,6 @@ class regenerate_certificates extends adhoc_task {
         $issues->close();
 
         if ($failedids) {
-            if ($this->is_requested_again()) {
-                mtrace(count($failedids) . " certificates failed: they are left to a later request for the same certificates.");
-                return;
-            }
             throw new \moodle_exception('regenerationfailed', 'tool_certificate', '', count($failedids));
         }
     }
@@ -117,7 +122,7 @@ class regenerate_certificates extends adhoc_task {
                 return true;
             }
             template::instance((int) $issue->templateid)
-                ->create_issue_file($issue, true, (bool) $this->get_custom_data()->sendnotification);
+                ->create_issue_file($issue, true, (bool) $this->get_custom_data()->sendnotification, $this);
         } catch (\Throwable $e) {
             if ($e instanceof \dml_missing_record_exception && !$DB->record_exists('tool_certificate_issues', ['id' => $issueid])) {
                 mtrace("Skipping issue $issueid: it was removed while its certificate was drawn.");
@@ -148,12 +153,42 @@ class regenerate_certificates extends adhoc_task {
     }
 
     /**
+     * Whether another regeneration, by any route, did for an issue what this request asks: it began to draw after the
+     * request was made, and its message went out when this request sends one.
+     *
+     * @param \stdClass $issue with its data as stored now; the caller holds the issue's lock
+     * @return bool
+     */
+    public function is_done_by(\stdClass $issue): bool {
+        if (!$this->get_id()) {
+            return false;
+        }
+        $request = $this->get_custom_data();
+        $data = json_decode((string) $issue->data, true);
+        [$taskid, $time] = $data[$request->sendnotification ? self::DATA_MESSAGED : self::DATA_DRAWN] ?? [0, 0];
+        // The ids order the two exactly. The time only refuses a mark whose ids are of another sequence: a database
+        // moved to another server, an issue restored from another site.
+        return $taskid >= $this->get_id() && $time >= ($request->timerequested ?? 0);
+    }
+
+    /**
+     * The mark of a regeneration that begins now: the last task in the queue, and the time.
+     *
+     * A request still to be done is in the queue, so the mark's id reaches the request's exactly when the request was
+     * made before the regeneration began. Two times could not tell which came first within a second.
+     *
+     * @return int[] the task's id and the time
+     */
+    public static function get_mark(): array {
+        global $DB;
+        return [(int) $DB->get_field_sql('SELECT MAX(id) FROM {task_adhoc}'), time()];
+    }
+
+    /**
      * Queue the task for the next run.
      *
-     * The same request waiting for its first run is not queued again. Any other request is a run of its own: core would
-     * answer it with the row of an earlier one, which goes on from the progress recorded there (it finds the row by what
-     * was first queued) and leaves the certificates already done as they are. The new run does all that an unfinished
-     * run of the same request has left, so that one is withdrawn: its next attempt would write to its holders again.
+     * Every request is a run of its own, also one that repeats or overlaps another: what does not repeat is decided for
+     * each certificate, when its turn comes ({@see self::is_done_by()}).
      *
      * @param string $actiontype
      * @param int $templateid
@@ -161,85 +196,18 @@ class regenerate_certificates extends adhoc_task {
      * @param bool $sendnotification
      */
     public static function queue(string $actiontype, int $templateid, array $issueids, bool $sendnotification): void {
-        global $USER;
+        global $DB, $USER;
         $task = new self();
         $task->set_custom_data((object)[
             'actiontype' => $actiontype,
             'templateid' => $templateid,
             'issueids' => $issueids,
             'sendnotification' => $sendnotification,
+            'maxissueid' => (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_certificate_issues}'),
+            'timerequested' => time(),
         ]);
         $task->set_component('tool_certificate');
         $task->set_userid((int) $USER->id);
-        $waits = false;
-        $unfinished = [];
-        foreach ($task->get_same_requests() as $earlier) {
-            $started = $earlier->get_timestarted() || isset($earlier->get_custom_data()->lastid);
-            if (!$started && $earlier->get_attempts_available() > 0) {
-                $waits = true;
-            } else {
-                $unfinished[] = (int) $earlier->get_id();
-            }
-        }
-        if (!$waits) {
-            \core\task\manager::queue_adhoc_task($task);
-        }
-        array_map([self::class, 'withdraw'], $unfinished);
-    }
-
-    /**
-     * The queued tasks of this task's user that ask for the same as this one, itself included when it is queued.
-     *
-     * The order of the issue ids is no part of the request: the renew form sends them as the database returns the rows.
-     *
-     * @return self[]
-     */
-    private function get_same_requests(): array {
-        $request = function (self $task): string {
-            $data = $task->get_custom_data();
-            $issueids = $data->issueids;
-            sort($issueids);
-            return json_encode([$data->actiontype, $data->templateid, $issueids, $data->sendnotification]);
-        };
-        return array_filter(
-            \core\task\manager::get_adhoc_tasks(self::class),
-            fn(self $task): bool => (int) $task->get_userid() === (int) $this->get_userid() && $request($task) === $request($this)
-        );
-    }
-
-    /**
-     * Whether the same request was made again while this one ran, and its run is still to end: it does every certificate
-     * from the beginning, the ones that failed here too.
-     *
-     * @return bool
-     */
-    private function is_requested_again(): bool {
-        if (!$this->get_id()) {
-            return false;
-        }
-        foreach ($this->get_same_requests() as $later) {
-            if ((int) $later->get_id() > (int) $this->get_id() && $later->get_attempts_available() > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Takes an unfinished run out of the queue, unless it is running: cron holds the task's lock from before it reads
-     * the row until the attempt ends. {@see self::is_requested_again()} answers for one that runs.
-     *
-     * @param int $taskid
-     */
-    private static function withdraw(int $taskid): void {
-        $lock = \core\lock\lock_config::get_lock_factory('cron')->get_lock('adhoc_' . $taskid, 0);
-        if (!$lock) {
-            return;
-        }
-        try {
-            \core\task\manager::delete_adhoc_task($taskid);
-        } finally {
-            $lock->release();
-        }
+        \core\task\manager::queue_adhoc_task($task);
     }
 }

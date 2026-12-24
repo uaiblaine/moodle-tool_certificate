@@ -199,7 +199,9 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $template->create_issue_file(clone $issue, true);
         $this->assertSame([['secret' => 'second']], $template->drawn);
         $stored = json_decode($DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id]), true);
-        // Control: what the regeneration is for, the holder's current name, was written.
+        // Control: what the regeneration is for, the holder's current name, was written, beside its own mark.
+        $this->assertCount(2, $stored[task\regenerate_certificates::DATA_DRAWN]);
+        unset($stored[task\regenerate_certificates::DATA_DRAWN]);
         $this->assertSame(['erased' => true, 'userfullname' => 'Ana Lima'], $stored);
     }
 
@@ -274,6 +276,7 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $winner = null;
         $store = function () use ($user, $DB, &$winner) {
             $issue = $DB->get_record('tool_certificate_issues', ['userid' => $user->id], '*', MUST_EXIST);
+            get_file_storage()->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
             $winner = (int) get_file_storage()->create_file_from_string([
                 'contextid' => \context_system::instance()->id,
                 'component' => 'tool_certificate',
@@ -291,7 +294,7 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $this->assertEquals($winner, $this->pdf_of($issueid)->get_id());
         $this->assertSame(1, $sink->count());
 
-        // While it is regenerated: after the old file is deleted, before the insert.
+        // While it is regenerated: the old file went, and somebody who opened the certificate had it drawn.
         $first = $winner;
         $sink->clear();
         $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueid]);
@@ -299,6 +302,10 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $this->assertNotEquals($first, $winner);
         $this->assertEquals($winner, $file->get_id());
         $this->assertSame(1, $sink->count());
+        // The content that found no file of its own is not left in the file pool.
+        $filesystem = get_file_storage()->get_file_system();
+        $this->assertFalse($filesystem->is_file_readable_locally_by_hash(scripted_file_system::$lasthash));
+        $this->assertTrue($filesystem->is_file_readable_locally_by_hash($file->get_contenthash()));
 
         // Control: a file that could not be stored for another reason is still an error.
         scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
@@ -487,6 +494,90 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $this->assertSame('Nursing', element::instance($element->get_id())->format_issue_data($issue));
         // Control: the value of a certificate issued in a course stays in the course.
         $this->assertSame([(int) \context_course::instance($course->id)->id], $contexts($courseissue));
+    }
+
+    /**
+     * A category of shared fields, on for courses and for certificates, keeps the values of both in one field: only the
+     * certificate's follow the template, though a course has the certificate's id.
+     *
+     * @param bool $byupgrade whether the upgrade moves the values, or the template's own move
+     */
+    #[DataProvider('shared_moves_provider')]
+    public function test_the_values_of_a_course_in_a_shared_field_stay(bool $byupgrade): void {
+        global $CFG, $DB;
+        if (!class_exists(\core_customfield\customfield\shared_handler::class)) {
+            $this->markTestSkipped('Core has no shared custom fields.');
+        }
+        require_once($CFG->dirroot . '/admin/tool/certificate/db/upgradelib.php');
+        $this->setAdminUser();
+        $this->redirectMessages();
+        $shared = \core_customfield\customfield\shared_handler::create();
+        $categoryid = $shared->create_category('Shared');
+        $cfgenerator = self::getDataGenerator()->get_plugin_generator('core_customfield');
+        $field = $cfgenerator->create_field(['categoryid' => $categoryid, 'type' => 'textarea', 'shortname' => 'syllabus']);
+        foreach ([['core_course', 'course'], ['tool_certificate', 'issue']] as [$component, $area]) {
+            (new \core_customfield\shared(0, (object) [
+                'categoryid' => $categoryid, 'component' => $component, 'area' => $area, 'itemid' => 0,
+            ]))->create();
+        }
+        issue_handler::reset_caches();
+        \core_course\customfield\course_handler::reset_caches();
+
+        $old = self::getDataGenerator()->create_category();
+        $new = self::getDataGenerator()->create_category();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma', 'categoryid' => $old->id]);
+        $user = self::getDataGenerator()->create_user();
+        $issue = $this->certgenerator->issue($template, $user, null, ['syllabus' => '<p>Anatomy</p>'], 'local_other');
+        $course = self::getDataGenerator()->create_course();
+        \core_course\customfield\course_handler::create()->instance_form_save((object) [
+            'id' => $course->id,
+            'customfield_syllabus_editor' => ['text' => '<p>Course</p>', 'format' => FORMAT_HTML],
+        ]);
+
+        // The two ids are of two tables: one value of each has the same instance.
+        $values = $DB->get_records('customfield_data', ['fieldid' => $field->get('id')], '', 'component, id, contextid');
+        $this->assertEqualsCanonicalizing(['core_course', 'tool_certificate'], array_keys($values));
+        $coursevalue = $values['core_course'];
+        $issuevalue = $values['tool_certificate'];
+        $DB->set_field('customfield_data', 'instanceid', $issue->id, ['id' => $coursevalue->id]);
+        $record = ['component' => 'customfield_textarea', 'filearea' => 'value', 'filepath' => '/', 'filename' => 'a.png'];
+        foreach ($values as $value) {
+            get_file_storage()->create_file_from_string(
+                $record + ['contextid' => $value->contextid, 'itemid' => $value->id],
+                'image'
+            );
+        }
+
+        $newcontextid = (int) \context_coursecat::instance($new->id)->id;
+        if ($byupgrade) {
+            $DB->set_field('tool_certificate_templates', 'contextid', $newcontextid, ['id' => $template->get_id()]);
+            tool_certificate_upgrade_repair_contexts();
+        } else {
+            \core_course_category::get($old->id)->delete_move($new->id);
+        }
+
+        $contextid = fn(\stdClass $value): int => (int) $DB->get_field('customfield_data', 'contextid', ['id' => $value->id]);
+        $files = fn(\stdClass $value): array => array_map('intval', array_values($DB->get_fieldset_select(
+            'files',
+            'contextid',
+            "component = 'customfield_textarea' AND itemid = ? AND filename = 'a.png'",
+            [$value->id]
+        )));
+        $this->assertSame((int) $coursevalue->contextid, $contextid($coursevalue));
+        $this->assertSame([(int) $coursevalue->contextid], $files($coursevalue));
+        // Control: the certificate's own value in the same field.
+        $this->assertNotSame($newcontextid, (int) $issuevalue->contextid);
+        $this->assertSame($newcontextid, $contextid($issuevalue));
+        $this->assertSame([$newcontextid], $files($issuevalue));
+    }
+
+    /**
+     * What moves the values of a template's certificates.
+     *
+     * @return array
+     */
+    public static function shared_moves_provider(): array {
+        return ['the category is deleted' => [false], 'the upgrade' => [true]];
     }
 
     /**

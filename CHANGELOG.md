@@ -143,10 +143,12 @@
   are deleted when the course itself is
 - The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
   run continues where it stopped, so nobody is written to twice. The ones that failed are tried again, alone, by the next
-  attempts of the task; a run ends after 100 new failures. A new request regenerates every certificate it names, whatever
-  an earlier one left undone, and the same request made again (the same selection, in any order) takes the place of an
-  unfinished one, whose next attempt would write to the same holders twice; made again before its run starts, it is not
-  queued twice. The user picture element prints nothing for a deleted user whose context core removed, and a deleted
+  attempts of the task; a run ends after 100 new failures. Requests that overlap, whoever made them and in whatever
+  order they run, the action of one certificate included, write once to each holder: each certificate records when it
+  was last regenerated and when its message went out, and a request passes over the ones regenerated since it was made,
+  unless it sends messages and that regeneration sent none. A certificate issued after the request is no part of it. A
+  certificate whose new PDF cannot be stored keeps the old one, and one whose PDF is missing is regenerated as any other:
+  the name on the verification page follows the PDF, and the event is logged. The user picture element prints nothing for a deleted user whose context core removed, and a deleted
   user gets no message
 - WebP images are printed again, as PNG, which keeps their transparency, where PHP's GD library reads WebP. The image and
   digital signature elements and the shared images form refuse a new image a certificate cannot print (a compressed SVG,
@@ -167,7 +169,8 @@
 - Deleting a template deletes its certificates first, 500 at a time, so a deletion a time limit interrupts leaves a
   template that still prints and can be deleted again. A regeneration never replaces a stored PDF with an empty one
 - The custom field values stored with a certificate issued outside a course follow its template to another category, so
-  the certificate is still printed and exported once the old category is deleted; the upgrade moves the ones left behind
+  the certificate is still printed and exported once the old category is deleted; the upgrade moves the ones left behind.
+  The values courses and other components keep in a category of shared custom fields (Moodle 5.1) stay where they are
 - README: deleting a course deletes the certificates issued in it, as the plugin has always done; it said they stay
 - The privacy export keeps two issues of one template apart, each in a folder named after its code; the second
   overwrote the first

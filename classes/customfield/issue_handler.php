@@ -110,16 +110,26 @@ class issue_handler extends handler {
      */
     public function move_values_to_context(int $templateid, \context $newcontext): void {
         global $DB;
-        $fieldids = array_map(fn(field_controller $field) => (int) $field->get('id'), $this->get_fields());
-        if (!$fieldids) {
-            return;
+        // An instance id is an issue's only beside the component: a category of shared fields (Moodle 5.1) holds the
+        // values of courses and other instances in the same fields. Before the column, a field had one component.
+        $component = 'component = :component AND area = :area AND itemid = :itemid';
+        if (!array_key_exists('component', $DB->get_columns('customfield_data'))) {
+            $component = "fieldid IN (SELECT cf.id
+                                        FROM {customfield_field} cf
+                                        JOIN {customfield_category} cc ON cc.id = cf.categoryid
+                                       WHERE {$component})";
         }
-        [$fieldsql, $params] = $DB->get_in_or_equal(array_values($fieldids), SQL_PARAMS_NAMED, 'field');
-        $where = "contextid <> :contextid AND fieldid {$fieldsql} AND instanceid IN (
+        $where = "contextid <> :contextid AND {$component} AND instanceid IN (
                       SELECT ci.id
                         FROM {tool_certificate_issues} ci
                        WHERE ci.templateid = :templateid AND (ci.courseid IS NULL OR ci.courseid = 0))";
-        $params += ['contextid' => (int) $newcontext->id, 'templateid' => $templateid];
+        $params = [
+            'contextid' => (int) $newcontext->id,
+            'component' => $this->get_component(),
+            'area' => $this->get_area(),
+            'itemid' => $this->get_itemid(),
+            'templateid' => $templateid,
+        ];
 
         // The files of a text area are stored in the value's context too.
         $values = $DB->get_recordset_select(

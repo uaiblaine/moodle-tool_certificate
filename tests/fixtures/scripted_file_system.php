@@ -23,8 +23,10 @@ require_once($CFG->libdir . '/filestorage/file_system.php');
 require_once($CFG->libdir . '/filestorage/file_system_filedir.php');
 
 /**
- * A file system that runs a step of the test each time a content is stored: what another request, or a failing disk,
- * does while a certificate's file is being written.
+ * A file system that runs a step of the test each time a certificate is stored: what another request, or a failing disk,
+ * does while its file is being written.
+ *
+ * A certificate's content is stored twice in a row, in the pool and then with its file: that is one step.
  *
  * Use with $CFG->alternative_file_system_class and get_file_storage(true).
  *
@@ -35,10 +37,14 @@ require_once($CFG->libdir . '/filestorage/file_system_filedir.php');
 class scripted_file_system extends \file_system_filedir {
     /** @var callable|null receives the number of the call, from 1, before the content is stored */
     public static $step = null;
-    /** @var int the contents stored since the step was set */
+    /** @var int the certificates stored since the step was set */
     public static int $calls = 0;
     /** @var bool whether the step is running: what it stores itself runs no step */
     private static bool $running = false;
+    /** @var string|null the content put in the pool whose file is still to come */
+    private static ?string $pooled = null;
+    /** @var string|null the hash of the last content of a certificate */
+    public static ?string $lasthash = null;
 
     /**
      * Uses this file system from now on.
@@ -49,6 +55,7 @@ class scripted_file_system extends \file_system_filedir {
         global $CFG;
         self::$step = $step;
         self::$calls = 0;
+        self::$pooled = null;
         $CFG->alternative_file_system_class = self::class;
         get_file_storage(true);
     }
@@ -65,13 +72,17 @@ class scripted_file_system extends \file_system_filedir {
 
     #[\Override]
     public function add_file_from_string($content) {
-        if (self::$step && !self::$running) {
+        if (self::$step && !self::$running && self::$pooled === $content) {
+            self::$pooled = null;
+        } else if (self::$step && !self::$running) {
             self::$running = true;
             try {
                 (self::$step)(++self::$calls);
             } finally {
                 self::$running = false;
             }
+            self::$pooled = $content;
+            self::$lasthash = \file_storage::hash_from_string($content);
         }
         return parent::add_file_from_string($content);
     }

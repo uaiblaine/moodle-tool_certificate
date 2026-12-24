@@ -1,1 +1,1 @@
-s/if \(\(string\) \$filecontents === '' && /if (false && /;
+s/if \(\$storedfile && \$filecontents === '' && /if (false \&\& /;

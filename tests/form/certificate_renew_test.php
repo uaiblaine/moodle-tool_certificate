@@ -212,26 +212,27 @@ final class certificate_renew_test extends \advanced_testcase {
     }
 
     /**
-     * The same selection submitted again after a run that failed in part leaves one run in the queue, the new one, though
-     * the first rewrote rows of the issues, which PostgreSQL then returns in another order.
+     * What the form regenerates while an earlier selection waits for its retry, by a selection or by the action of one
+     * row, is not written to again by that retry; the row's action without a message leaves the message to it.
      */
-    public function test_a_selection_submitted_again_replaces_the_unfinished_run(): void {
+    public function test_what_the_form_did_meanwhile_is_not_written_to_again(): void {
         global $DB;
         $this->preventResetByRollback();
         $this->setUser($this->teacher);
-        $issueids = [(int) $this->ownissue->id];
+        $sink = $this->redirectMessages();
+        $issues = [$this->ownissue];
         for ($i = 0; $i < 2; $i++) {
             $learner = self::getDataGenerator()->create_and_enrol($this->course, 'student');
             $courseid = (int) $this->course->id;
-            $issue = $this->certgenerator->issue($this->owntemplate, $learner, null, [], 'tool_certificate', $courseid);
-            $issueids[] = (int) $issue->id;
+            $issues[] = $this->certgenerator->issue($this->owntemplate, $learner, null, [], 'tool_certificate', $courseid);
         }
-        $request = ['actiontype' => 'regenerateselectedusers', 'issueids' => implode(',', $issueids)];
-        $this->assertTrue($this->submit($request)['submitted']);
+        $issueids = implode(',', array_column($issues, 'id'));
+        $selection = ['actiontype' => 'regenerateselectedusers', 'issueids' => $issueids, 'sendnotification' => 1];
+        $this->assertTrue($this->submit($selection)['submitted']);
+        $sink->clear();
 
-        scripted_file_system::install(
-            fn(int $call) => $call === 2 ? throw new \moodle_exception('storedfileproblem', 'error') : null
-        );
+        // The first run stores nothing.
+        scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
         $time = \core\di::get(\core\clock::class)->time();
         $task = \core\task\manager::get_next_adhoc_task($time, false, regenerate_certificates::class);
         ob_start();
@@ -245,13 +246,21 @@ final class certificate_renew_test extends \advanced_testcase {
             ob_end_clean();
             scripted_file_system::uninstall();
         }
-        $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $task->get_id()]));
+        $this->assertSame(0, $sink->count());
 
-        $this->assertTrue($this->submit($request)['submitted']);
-        $queued = array_values(\core\task\manager::get_adhoc_tasks(regenerate_certificates::class));
-        $this->assertCount(1, $queued);
-        $this->assertNotEquals($task->get_id(), $queued[0]->get_id());
-        $this->assertEqualsCanonicalizing($issueids, $queued[0]->get_custom_data()->issueids);
+        $single = ['actiontype' => 'regeneratesingleuser'];
+        $this->assertTrue($this->submit($single + ['issueids' => $issues[0]->id, 'sendnotification' => 1])['submitted']);
+        $this->assertTrue($this->submit($single + ['issueids' => $issues[1]->id])['submitted']);
+        $this->assertEquals([$issues[0]->userid], array_column($sink->get_messages(), 'useridto'));
+
+        $retry = \core\task\manager::get_next_adhoc_task($time + YEARSECS, false, regenerate_certificates::class);
+        $this->assertEquals($task->get_id(), $retry->get_id());
+        ob_start();
+        $retry->execute();
+        ob_end_clean();
+        \core\task\manager::adhoc_task_complete($retry);
+        $this->assertEqualsCanonicalizing(array_column($issues, 'userid'), array_column($sink->get_messages(), 'useridto'));
+        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $task->get_id()]));
     }
 
     /**

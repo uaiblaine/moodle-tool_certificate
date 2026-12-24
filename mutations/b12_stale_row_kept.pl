@@ -1,1 +1,1 @@
-s/\$issue->data = \$current;/\$current;/;
+s/\$issue->data = \$DB->get_field\(/\$DB->get_field(/;

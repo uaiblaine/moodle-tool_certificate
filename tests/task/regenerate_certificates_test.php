@@ -152,16 +152,9 @@ final class regenerate_certificates_test extends \advanced_testcase {
     private function run_queued(): ?string {
         $clock = \core\di::get(\core\clock::class);
         $task = \core\task\manager::get_next_adhoc_task($clock->time() + YEARSECS, false, regenerate_certificates::class);
-        return $task ? $this->run_claimed($task) : null;
-    }
-
-    /**
-     * Runs a task that was taken from the queue, and tells core how it ended.
-     *
-     * @param \core\task\adhoc_task $task
-     * @return string|null the failure's error code, null when the task ended well
-     */
-    private function run_claimed(\core\task\adhoc_task $task): ?string {
+        if (!$task) {
+            return null;
+        }
         ob_start();
         try {
             $task->execute();
@@ -187,21 +180,6 @@ final class regenerate_certificates_test extends \advanced_testcase {
             $this->run_queued();
         }
         $this->fail('The queue does not empty.');
-    }
-
-    /**
-     * Takes the queued task as cron does, holding its lock, and does not run it. Of the lock types core offers, a file
-     * lock is the one the same process cannot take twice.
-     *
-     * @return \core\task\adhoc_task
-     */
-    private function claim_queued(): \core\task\adhoc_task {
-        global $CFG;
-        $CFG->lock_factory = \core\lock\file_lock_factory::class;
-        $clock = \core\di::get(\core\clock::class);
-        $task = \core\task\manager::get_next_adhoc_task($clock->time() + YEARSECS, false, regenerate_certificates::class);
-        $this->assertNotNull($task);
-        return $task;
     }
 
     /**
@@ -255,7 +233,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
 
     /**
      * An issue that fails does not stop the ones after it, and the next attempt takes that one alone: nobody gets a
-     * second message.
+     * second message. The failed one keeps its stored PDF meanwhile.
      */
     public function test_an_attempt_after_a_failure_repeats_nobody(): void {
         global $DB;
@@ -265,18 +243,23 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
         $sink = $this->redirectMessages();
         $users = [];
+        $issueids = [];
         for ($i = 0; $i < 3; $i++) {
             $users[$i] = $this->getDataGenerator()->create_user();
-            $this->certgenerator->issue($template, $users[$i]);
+            $issueids[$i] = (int) $this->certgenerator->issue($template, $users[$i])->id;
         }
         $sink->clear();
         $this->queue_all($template);
 
-        // The second file cannot be stored.
+        // The name was corrected since, and the second file cannot be stored: the stored PDF stays.
+        $DB->set_field('user', 'lastname', 'Corrected', ['id' => $users[1]->id]);
+        $stored = $this->file_id($issueids[1]);
+        $this->assertNotNull($stored);
         scripted_file_system::install(
             fn(int $call) => $call === 2 ? throw new \moodle_exception('storedfileproblem', 'error') : null
         );
         $this->assertSame('regenerationfailed', $this->run_queued());
+        $this->assertSame($stored, $this->file_id($issueids[1]));
         $this->assertSame(3, scripted_file_system::$calls);
         $this->assertEquals([$users[0]->id, $users[2]->id], array_column($sink->get_messages(), 'useridto'));
         $sink->clear();
@@ -292,14 +275,50 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * A second request draws every certificate again and takes the place of what the first one left in the queue, a
-     * failed attempt that waits for its retry or one that gave up: nobody gets the second request's message twice.
-     *
-     * @param bool $gaveup whether the first request has no attempt left
+     * A certificate whose stored PDF is gone is regenerated as any other: the row takes the name the PDF prints, and the
+     * event is logged. Drawing one that is only missing is no regeneration.
      */
-    #[DataProvider('unfinished_requests_provider')]
-    public function test_a_second_request_starts_from_the_beginning(bool $gaveup): void {
+    public function test_a_certificate_without_its_pdf_is_regenerated_whole(): void {
         global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $this->redirectMessages();
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Old']);
+        $issue = $this->certgenerator->issue($template, $user);
+        $DB->set_field('user', 'lastname', 'New', ['id' => $user->id]);
+        $lose = fn() => get_file_storage()
+            ->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
+        $name = fn(): string => json_decode($DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id]))->userfullname;
+        $regenerated = fn(\phpunit_event_sink $sink): array => array_values(array_map(
+            fn($event): int => (int) $event->objectid,
+            array_filter(
+                $sink->get_events(),
+                fn($event): bool => $event instanceof \tool_certificate\event\certificate_regenerated
+            )
+        ));
+
+        $lose();
+        $events = $this->redirectEvents();
+        $template->get_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issue->id]));
+        $this->assertSame([], $regenerated($events));
+        $this->assertSame('Ana Old', $name());
+
+        $lose();
+        $this->queue_all($template);
+        $this->assertNull($this->run_queued());
+        $this->assertNotNull($this->file_id((int) $issue->id));
+        $this->assertSame([(int) $issue->id], $regenerated($events));
+        $this->assertSame('Ana New', $name());
+    }
+
+    /**
+     * Issues three certificates of a template, and lets one request for all of them, with messages, fail at the second.
+     *
+     * @return array the template, the issue ids, the holders' ids and the sink of messages, empty
+     */
+    private function three_certificates_and_a_failed_run(): array {
         $this->resetAfterTest();
         $this->preventResetByRollback();
         $this->setAdminUser();
@@ -308,7 +327,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $issueids = [];
         $userids = [];
         for ($i = 0; $i < 3; $i++) {
-            $userids[$i] = $this->getDataGenerator()->create_user()->id;
+            $userids[$i] = (int) $this->getDataGenerator()->create_user()->id;
             $issueids[$i] = (int) $this->certgenerator->issue($template, (object) ['id' => $userids[$i]])->id;
         }
         $this->queue_all($template);
@@ -317,87 +336,127 @@ final class regenerate_certificates_test extends \advanced_testcase {
         );
         $this->assertSame('regenerationfailed', $this->run_queued());
         scripted_file_system::uninstall();
+        $sink->clear();
+        return [$template, $issueids, $userids, $sink];
+    }
+
+    /**
+     * The holders written to since the sink was cleared, in the order of their ids.
+     *
+     * @param \phpunit_message_sink $sink
+     * @return int[]
+     */
+    private function written_to(\phpunit_message_sink $sink): array {
+        $userids = array_map('intval', array_column($sink->get_messages(), 'useridto'));
+        sort($userids);
+        return $userids;
+    }
+
+    /**
+     * Whatever else regenerates certificates while a request waits for its retry, the retry writes to nobody that the
+     * other one wrote to, and still does the certificates the other one left.
+     *
+     * @param string $other what the other request is
+     * @param int[] $covered the certificates it does, 0 to 2
+     */
+    #[DataProvider('overlapping_requests_provider')]
+    public function test_overlapping_requests_write_once_to_each_holder(string $other, array $covered): void {
+        global $DB;
+        [$template, $issueids, $userids, $sink] = $this->three_certificates_and_a_failed_run();
         $first = $DB->get_record('task_adhoc', ['component' => 'tool_certificate'], '*', MUST_EXIST);
         $this->assertSame([$issueids[1]], json_decode($first->customdata)->failedids);
-        if ($gaveup) {
-            $DB->set_field('task_adhoc', 'attemptsavailable', 0, ['id' => $first->id]);
-        }
-
         $before = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
-        $sink->clear();
-        $this->queue_all($template);
+
+        $ids = array_map(fn(int $i): int => $issueids[$i], $covered);
+        if ($other === 'single') {
+            $issue = $DB->get_record('tool_certificate_issues', ['id' => $ids[0]]);
+            \tool_certificate\template::instance($template->get_id())->create_issue_file($issue, true, true);
+        } else if ($other === 'selection') {
+            regenerate_certificates::queue('regenerateselectedusers', 0, $ids, true);
+        } else {
+            if ($other === 'another user') {
+                $manager = $this->getDataGenerator()->create_user();
+                $this->getDataGenerator()->role_assign('manager', $manager->id);
+                $this->setUser($manager);
+            }
+            $this->queue_all($template);
+        }
         $this->run_everything_queued();
+
+        $expected = array_unique(array_merge([1], $covered));
+        sort($expected);
+        $this->assertSame(array_map(fn(int $i): int => $userids[$i], $expected), $this->written_to($sink));
         foreach ($issueids as $i => $issueid) {
             $this->assertNotNull($this->file_id($issueid));
-            $this->assertNotSame($before[$i], $this->file_id($issueid));
+            $this->assertSame(in_array($i, $expected, true), $before[$i] !== $this->file_id($issueid), "certificate {$i}");
         }
-        $this->assertEquals($userids, array_column($sink->get_messages(), 'useridto'));
         $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
     }
 
     /**
-     * What an unfinished request left in the queue.
+     * What overlaps a request that failed at the second of three certificates.
      *
      * @return array
      */
-    public static function unfinished_requests_provider(): array {
-        return ['it waits for its next attempt' => [false], 'it gave up' => [true]];
+    public static function overlapping_requests_provider(): array {
+        return [
+            'the same request' => ['the same', [0, 1, 2]],
+            'the same request of another user' => ['another user', [0, 1, 2]],
+            'the same certificates, selected' => ['selection', [2, 0, 1]],
+            'fewer certificates' => ['selection', [0, 1]],
+            'other certificates' => ['selection', [0]],
+            'the one that failed, by its own action' => ['single', [1]],
+        ];
     }
 
     /**
-     * A run that fails after the same request was made again leaves its certificates to that request, and tries again
-     * itself when the other one has no attempt left.
-     *
-     * @param bool $gaveup whether the second request has no attempt left
+     * A regeneration that wrote to nobody does not stand in for a request with messages, and one with messages does for
+     * a request without.
      */
-    #[DataProvider('unfinished_requests_provider')]
-    public function test_a_request_made_during_a_failing_run_replaces_its_retry(bool $gaveup): void {
+    public function test_a_regeneration_without_a_message_leaves_the_message_to_the_request(): void {
         global $DB;
-        $this->resetAfterTest();
-        $this->preventResetByRollback();
-        $this->setAdminUser();
-        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
-        $sink = $this->redirectMessages();
-        $userids = [];
-        for ($i = 0; $i < 3; $i++) {
-            $userids[$i] = $this->getDataGenerator()->create_user()->id;
-            $this->certgenerator->issue($template, (object) ['id' => $userids[$i]]);
-        }
-        $sink->clear();
-        $this->queue_all($template);
-        $task = $this->claim_queued();
-        \core\task\manager::adhoc_task_starting($task);
-        $first = $task->get_id();
+        [$template, $issueids, $userids, $sink] = $this->three_certificates_and_a_failed_run();
+        $issue = fn(int $i): \stdClass => $DB->get_record('tool_certificate_issues', ['id' => $issueids[$i]]);
+        $template->create_issue_file($issue(1), true, false);
+        $this->assertSame([], $this->written_to($sink));
+        $this->run_everything_queued();
+        $this->assertSame([$userids[1]], $this->written_to($sink));
 
-        scripted_file_system::install(function (int $call) use ($template, $first, $gaveup): void {
-            global $DB;
-            if ($call === 1) {
-                $this->queue_all($template);
-                $DB->set_field_select('task_adhoc', 'attemptsavailable', $gaveup ? 0 : 12, 'component = ? AND id <> ?', [
-                    'tool_certificate',
-                    $first,
-                ]);
-            }
-            throw new \moodle_exception('storedfileproblem', 'error');
-        });
-        $this->assertSame($gaveup ? 'regenerationfailed' : null, $this->run_claimed($task));
-        $this->assertSame(3, scripted_file_system::$calls);
-        scripted_file_system::uninstall();
-        $this->assertSame($gaveup, $DB->record_exists('task_adhoc', ['id' => $first]));
-        $this->assertSame([], $sink->get_messages());
+        // The other way round: what was drawn since is left as it is, with a message or without. Control: the third.
+        $before = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
+        regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], false);
+        $template->create_issue_file($issue(0), true, true);
+        $template->create_issue_file($issue(1), true, false);
+        $drawn = [$this->file_id($issueids[0]), $this->file_id($issueids[1])];
+        $this->assertNotSame($before[0], $drawn[0]);
+        $this->assertNotSame($before[1], $drawn[1]);
+        $this->run_everything_queued();
+        $this->assertSame($drawn, [$this->file_id($issueids[0]), $this->file_id($issueids[1])]);
+        $this->assertNotSame($before[2], $this->file_id($issueids[2]));
+    }
+
+    /**
+     * A message that did not go out is still owed: the retry writes to that holder, also when the PDF was drawn since.
+     */
+    public function test_a_message_that_did_not_go_out_is_sent_by_the_retry(): void {
+        global $DB;
+        [$template, $issueids, $userids, $sink] = $this->three_certificates_and_a_failed_run();
+        // The holder's account is deleted while another regeneration writes to them, and restored afterwards.
+        $DB->set_field('user', 'deleted', 1, ['id' => $userids[1]]);
+        $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueids[1]]);
+        $template->create_issue_file($issue, true, true);
+        $this->assertSame([], $this->written_to($sink));
+        $DB->set_field('user', 'deleted', 0, ['id' => $userids[1]]);
 
         $this->run_everything_queued();
-        $this->assertEquals($userids, array_column($sink->get_messages(), 'useridto'));
+        $this->assertSame([$userids[1]], $this->written_to($sink));
     }
 
     /**
-     * The same selection made again takes the place of the unfinished one, whatever the order of its ids (the renew form
-     * sends them as the database returns the rows, and a run rewrites the rows it does); another selection does not.
-     *
-     * @param bool $during whether the selection is made again while the first run goes on, not after it failed
+     * A request made while another runs draws again only the certificate that was being drawn, which may have been read
+     * from the template before it was corrected; the ones drawn afterwards are done.
      */
-    #[DataProvider('repeated_selection_provider')]
-    public function test_a_selection_repeated_in_another_order_is_the_same_request(bool $during): void {
+    public function test_a_request_made_during_a_run_draws_again_what_was_being_drawn(): void {
         global $DB;
         $this->resetAfterTest();
         $this->preventResetByRollback();
@@ -407,127 +466,114 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $issueids = [];
         $userids = [];
         for ($i = 0; $i < 3; $i++) {
-            $userids[$i] = $this->getDataGenerator()->create_user()->id;
+            $userids[$i] = (int) $this->getDataGenerator()->create_user()->id;
             $issueids[$i] = (int) $this->certgenerator->issue($template, (object) ['id' => $userids[$i]])->id;
         }
-        $select = fn(array $ids) => regenerate_certificates::queue('regenerateselectedusers', 0, $ids, true);
-        $again = [$issueids[1], $issueids[2], $issueids[0]];
-        $select($issueids);
-        $first = (int) $DB->get_field('task_adhoc', 'id', ['component' => 'tool_certificate'], MUST_EXIST);
-        scripted_file_system::install(function (int $call) use ($during, $select, $again): void {
-            if ($call === 2) {
-                if ($during) {
-                    $select($again);
-                }
-                throw new \moodle_exception('storedfileproblem', 'error');
-            }
-        });
-        $task = $this->claim_queued();
-        \core\task\manager::adhoc_task_starting($task);
-        $this->assertSame($during ? null : 'regenerationfailed', $this->run_claimed($task));
-        scripted_file_system::uninstall();
-
         $sink->clear();
-        if (!$during) {
-            // Control: a selection that leaves one out is a request of its own, and the first one keeps its retry.
-            $select([$issueids[0], $issueids[1]]);
-            $other = (int) $DB->get_field_select('task_adhoc', 'MAX(id)', 'component = ?', ['tool_certificate']);
-            $this->assertGreaterThan($first, $other);
-            $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $first]));
-            $DB->delete_records('task_adhoc', ['id' => $other]);
-
-            $select($again);
-        }
-        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $first]));
+        $this->queue_all($template);
+        scripted_file_system::install(fn(int $call) => $call === 2 ? $this->queue_all($template) : null);
+        $this->assertNull($this->run_queued());
         $this->assertSame(1, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        $this->assertSame($userids, $this->written_to($sink));
+        $drawn = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
+        $sink->clear();
+
+        // The first two began before the second request, the third after it.
         $this->run_everything_queued();
-        $this->assertEquals($userids, array_column($sink->get_messages(), 'useridto'));
+        $this->assertSame([$userids[0], $userids[1]], $this->written_to($sink));
+        $this->assertNotSame($drawn[0], $this->file_id($issueids[0]));
+        $this->assertNotSame($drawn[1], $this->file_id($issueids[1]));
+        $this->assertSame($drawn[2], $this->file_id($issueids[2]));
     }
 
     /**
-     * When a selection is made again.
-     *
-     * @return array
+     * A certificate issued after the request is no part of it: its holder was written to when it was issued.
      */
-    public static function repeated_selection_provider(): array {
-        return ['after a run that failed' => [false], 'while the run goes on' => [true]];
+    public function test_a_certificate_issued_after_the_request_is_left_alone(): void {
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $before = $this->getDataGenerator()->create_user();
+        $after = $this->getDataGenerator()->create_user();
+        $this->certgenerator->issue($template, $before);
+        $this->queue_all($template);
+        $issue = $this->certgenerator->issue($template, $after);
+        $file = $this->file_id((int) $issue->id);
+        $this->assertCount(2, $sink->get_messages());
+        $sink->clear();
+
+        $this->run_everything_queued();
+        $this->assertSame([(int) $before->id], $this->written_to($sink));
+        $this->assertSame($file, $this->file_id((int) $issue->id));
     }
 
     /**
-     * An attempt cron has taken is not withdrawn by another request, and the failures of the later request stay its own.
-     * An attempt that ended without a word, its lock free and its row marked as running, is withdrawn.
+     * A mark from another sequence of task ids (the database was moved, the issue restored from another site) is older
+     * than the request, however high its id: the certificate is drawn. Control: the same mark with today's time.
      */
-    public function test_a_request_leaves_a_running_attempt_alone(): void {
+    public function test_a_mark_of_another_sequence_stops_no_request(): void {
         global $DB;
         $this->resetAfterTest();
         $this->preventResetByRollback();
         $this->setAdminUser();
         $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
-        $this->redirectMessages();
-        $this->certgenerator->issue($template, $this->getDataGenerator()->create_user());
-        $ids = fn(): array => array_map('intval', array_values(
-            $DB->get_fieldset_select('task_adhoc', 'id', 'component = ? ORDER BY id', ['tool_certificate'])
-        ));
+        $sink = $this->redirectMessages();
+        $users = [$this->getDataGenerator()->create_user(), $this->getDataGenerator()->create_user()];
+        $high = 1000000000;
+        foreach ([time() - DAYSECS, time() + DAYSECS] as $i => $time) {
+            $issue = $this->certgenerator->issue($template, $users[$i]);
+            $data = json_encode(array_fill_keys(
+                [regenerate_certificates::DATA_DRAWN, regenerate_certificates::DATA_MESSAGED],
+                [$high, $time]
+            ));
+            $DB->set_field('tool_certificate_issues', 'data', $data, ['id' => $issue->id]);
+        }
+        $sink->clear();
         $this->queue_all($template);
-        scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
-        $this->assertSame('regenerationfailed', $this->run_queued());
-
-        // Cron took the retry, and has not marked its row yet.
-        $retry = $this->claim_queued();
-        $this->assertNull($DB->get_field('task_adhoc', 'timestarted', ['id' => $retry->get_id()], MUST_EXIST));
-        $this->queue_all($template);
-        $this->assertCount(2, $ids());
-        [$first, $second] = $ids();
-        $this->assertSame((int) $retry->get_id(), $first);
-
-        // The second request fails too: the first one, older, does not answer for it.
-        $this->assertSame('regenerationfailed', $this->run_queued());
-        $this->assertSame([$first, $second], $ids());
-
-        // The first attempt's container is replaced: its lock goes, its row still says that it runs.
-        \core\task\manager::adhoc_task_starting($retry);
-        $retry->get_lock()->release();
-        $this->queue_all($template);
-        $this->assertCount(1, $ids());
-        $this->assertGreaterThan($second, $ids()[0]);
-        scripted_file_system::uninstall();
+        $this->run_everything_queued();
+        $this->assertSame([(int) $users[0]->id], $this->written_to($sink));
     }
 
     /**
-     * The same request made twice before its run starts is one run. Once the run started, or when it gave up before its
-     * first certificate, another request is a run of its own, and so is another user's or another choice of messages.
+     * One certificate is regenerated by one request at a time, so what another did is known before it is done again.
      */
-    public function test_a_request_repeated_before_its_run_is_one_run(): void {
-        global $DB;
+    public function test_a_regeneration_holds_the_lock_of_its_certificate(): void {
+        global $CFG, $DB;
         $this->resetAfterTest();
+        $this->preventResetByRollback();
         $this->setAdminUser();
+        // Of the lock types core offers, a file lock is the one the same process cannot take twice.
+        $CFG->lock_factory = \core\lock\file_lock_factory::class;
         $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
-        $count = fn(): int => $DB->count_records('task_adhoc', ['component' => 'tool_certificate']);
-        $this->queue_all($template);
-        $this->queue_all($template);
-        $this->assertSame(1, $count());
+        $this->redirectMessages();
+        $issue = $this->certgenerator->issue($template, $this->getDataGenerator()->create_user());
+        $other = $this->certgenerator->issue($template, $this->getDataGenerator()->create_user());
+        $isfree = function (int $issueid): bool {
+            $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issueid}", 0);
+            if ($lock) {
+                $lock->release();
+            }
+            return (bool) $lock;
+        };
+        $during = [];
+        scripted_file_system::install(function () use (&$during, $isfree, $issue, $other): void {
+            $during = [$isfree((int) $issue->id), $isfree((int) $other->id)];
+        });
+        $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issue->id]), true);
+        $this->assertSame([false, true], $during);
+        $this->assertTrue($isfree((int) $issue->id));
 
-        // The first run is at its first certificate: it may have read the template before it was corrected.
-        $running = $this->claim_queued();
-        \core\task\manager::adhoc_task_starting($running);
-        $this->queue_all($template);
-        $this->assertSame(2, $count());
-        $this->queue_all($template);
-        $this->assertSame(2, $count());
-
-        // The second gave up: a new one takes its place.
-        $DB->set_field('task_adhoc', 'attemptsavailable', 0, ['component' => 'tool_certificate']);
-        $gaveup = $DB->get_field_select('task_adhoc', 'MAX(id)', 'component = ?', ['tool_certificate']);
-        $this->queue_all($template);
-        $this->assertSame(2, $count());
-        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $gaveup]));
-
-        regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], false);
-        $this->assertSame(3, $count());
-        $this->setUser($this->getDataGenerator()->create_user());
-        $this->queue_all($template);
-        $this->assertSame(4, $count());
-        $running->get_lock()->release();
+        // A regeneration that fails lets it go too.
+        scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
+        try {
+            $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issue->id]), true);
+            $this->fail('The file was stored');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('storedfileproblem', $e->errorcode);
+        }
+        $this->assertTrue($isfree((int) $issue->id));
     }
 
     /**
@@ -535,6 +581,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
      * on after the last issue done.
      */
     public function test_an_interrupted_run_goes_on_where_it_stopped(): void {
+        global $DB;
         $this->resetAfterTest();
         $this->preventResetByRollback();
         $this->setAdminUser();
@@ -548,18 +595,21 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $sink->clear();
         $this->queue_all($template);
 
-        // What the task's row holds while the third certificate is stored is all that a killed run leaves.
+        // What the rows hold while the third certificate is stored is all that a killed run leaves.
         $left = null;
-        scripted_file_system::install(function (int $call) use (&$left): void {
+        $data = null;
+        scripted_file_system::install(function (int $call) use (&$left, &$data, $users): void {
             global $DB;
             if ($call === 3) {
                 $left = $DB->get_record('task_adhoc', ['component' => 'tool_certificate'], '*', MUST_EXIST);
+                $data = $DB->get_field('tool_certificate_issues', 'data', ['userid' => $users[2]->id], MUST_EXIST);
             }
         });
         $this->run_queued();
         scripted_file_system::uninstall();
         $this->assertCount(3, $sink->get_messages());
         $sink->clear();
+        $DB->set_field('tool_certificate_issues', 'data', $data, ['userid' => $users[2]->id]);
 
         $next = \core\task\manager::adhoc_task_from_record($left);
         ob_start();
