@@ -96,7 +96,8 @@ function tool_certificate_pluginfile($course, $cm, $context, $filearea, $args, $
 
         $fs = get_file_storage();
         $files = $fs->get_area_files($context->id, 'tool_certificate', $filearea, $issue->id, '', false);
-        if (!$file = reset($files)) {
+        // An empty file is no certificate: a blank download would pass for one (a template without pages draws it).
+        if (!($file = reset($files)) || (int) $file->get_filesize() === 0) {
             return false;
         }
         send_stored_file($file, null, 0, $forcedownload, $options);

@@ -96,10 +96,13 @@ class template {
     /**
      * Template pages
      *
+     * An empty list is not remembered: it is what a template says while it is being made, and certificates issued with
+     * the same object once it has its pages would be stored as empty files.
+     *
      * @return \tool_certificate\page[]
      */
     public function get_pages() {
-        if ($this->pages === null) {
+        if (!$this->pages) {
             $this->pages = \tool_certificate\page::get_pages_in_template($this);
         }
         return $this->pages;
@@ -121,6 +124,8 @@ class template {
         } else {
             $data = (object)['templateid' => $this->get_id()];
         }
+        // The caller saves it, and the list read above does not have it.
+        $this->pages = null;
         return page::instance(0, $data);
     }
 
@@ -186,13 +191,16 @@ class template {
     /**
      * Handles deleting a page from the template.
      *
+     * The last page stays, whatever a request asks: the editor offers no control to delete it, and a template without
+     * pages draws empty certificates.
+     *
      * @param int $pageid the template page
      */
     public function delete_page($pageid) {
         global $DB;
 
         $pages = $this->get_pages();
-        if (!array_key_exists($pageid, $pages)) {
+        if (!array_key_exists($pageid, $pages) || count($pages) < 2) {
             return;
         }
         $sequence = $pages[$pageid]->to_record()->sequence;
@@ -970,6 +978,10 @@ class template {
      * Creates stored file for an issue, if the file already exists and $regenerate is false,
      * we return the existing file.
      *
+     * An empty file of a template that has pages counts as no file ({@see self::lacks_pdf()}): it is drawn, archived
+     * issues included, and as for a missing file that is no regeneration. It takes the issue's lock, since it replaces
+     * a file.
+     *
      * An issue revoked or erased meanwhile gets no file and no message: its row is looked for again after the PDF is
      * stored, since drawing takes time.
      *
@@ -996,10 +1008,11 @@ class template {
     ): \stored_file {
         global $DB;
         if (!$regenerate) {
-            if ($file = $this->get_stored_issue_file($issue)) {
+            $file = $this->get_stored_issue_file($issue);
+            if (!$this->lacks_pdf($file)) {
                 return $file;
             }
-            $file = $this->store_issue_file($issue);
+            $file = $file ? $this->replace_empty_issue_file($issue) : $this->store_issue_file($issue);
             if ($sendnotification) {
                 self::send_issue_notification($issue, $file);
             }
@@ -1008,10 +1021,7 @@ class template {
         // Read before the wait for the lock and before the template's pages: a request made later is not in this drawing.
         // A queued request's is that of its attempt.
         $mark = $request?->get_attempt_mark() ?? task\regenerate_certificates::get_mark();
-        $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issue->id}", 30);
-        if (!$lock) {
-            throw new \moodle_exception('locktimeout');
-        }
+        $lock = self::lock_issue_file($issue);
         try {
             // A regeneration task holds rows it read minutes ago: what was written since (an erasure by a privacy
             // request, a value an element froze) is read again, so neither the PDF nor the row brings the old data back.
@@ -1025,7 +1035,7 @@ class template {
             $owed = $sendnotification && !$covers($messaged);
 
             $file = $this->get_stored_issue_file($issue);
-            if (!$file || (!$isnewer($drawn) && ($owed || !$covers($drawn)))) {
+            if ($this->lacks_pdf($file) || (!$isnewer($drawn) && ($owed || !$covers($drawn)))) {
                 $file = $this->store_issue_file($issue, $mark);
                 $drawn = $mark;
             }
@@ -1057,10 +1067,56 @@ class template {
     }
 
     /**
+     * Whether an issue has no PDF to serve and one can be drawn: no stored file, or an empty one although the template
+     * has pages.
+     *
+     * @param \stored_file|null $file the stored file of the issue
+     * @return bool
+     */
+    private function lacks_pdf(?\stored_file $file): bool {
+        return !$file || ((int) $file->get_filesize() === 0 && $this->get_pages());
+    }
+
+    /**
+     * Takes the lock under which the stored file of an issue is replaced.
+     *
+     * @param \stdClass $issue
+     * @return \core\lock\lock
+     * @throws \moodle_exception locktimeout when who holds it does not end
+     */
+    private static function lock_issue_file(\stdClass $issue): \core\lock\lock {
+        $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issue->id}", 30);
+        if (!$lock) {
+            throw new \moodle_exception('locktimeout');
+        }
+        return $lock;
+    }
+
+    /**
+     * Draws the PDF of an issue whose stored file is empty, unless another request did it while this one waited.
+     *
+     * @param \stdClass $issue
+     * @return \stored_file
+     * @throws \dml_missing_record_exception when the issue no longer exists
+     */
+    private function replace_empty_issue_file(\stdClass $issue): \stored_file {
+        global $DB;
+        $lock = self::lock_issue_file($issue);
+        try {
+            // Read after the wait: an issue revoked or erased meanwhile is not drawn from the caller's copy.
+            $issue->data = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id], MUST_EXIST);
+            $file = $this->get_stored_issue_file($issue);
+            return $this->lacks_pdf($file) ? $this->store_issue_file($issue) : $file;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * Draws an issue's PDF and stores it ({@see self::create_issue_file()}).
      *
      * @param \stdClass $issue
-     * @param int[]|null $mark the mark of a regeneration, taken before it began; null to keep a stored file
+     * @param int[]|null $mark the mark of a regeneration, taken before it began; null to keep a stored PDF
      * @return \stored_file
      */
     private function store_issue_file(\stdClass $issue, ?array $mark = null): \stored_file {
@@ -1079,7 +1135,7 @@ class template {
         $filecontents = (string) $this->generate_pdf(false, $issue, true);
 
         $storedfile = $this->get_stored_issue_file($issue);
-        if ($storedfile && !$mark) {
+        if (!$mark && !$this->lacks_pdf($storedfile)) {
             return $storedfile;
         }
         if ($storedfile && $filecontents === '' && $storedfile->get_filesize() > 0) {
@@ -1140,13 +1196,13 @@ class template {
     }
 
     /**
-     * Gets the stored file for an issue. If issue file doesn't exist new file is created.
+     * Gets the stored file for an issue. If issue file doesn't exist, or is empty, new file is created.
      *
      * @param \stdClass $issue
      * @return \stored_file
      */
     public function get_issue_file(\stdClass $issue): \stored_file {
-        return $this->get_stored_issue_file($issue) ?? $this->create_issue_file($issue);
+        return $this->create_issue_file($issue);
     }
 
     /**

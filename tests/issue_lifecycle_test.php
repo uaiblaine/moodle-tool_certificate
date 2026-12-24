@@ -346,6 +346,130 @@ final class issue_lifecycle_test extends \advanced_testcase {
     }
 
     /**
+     * An empty stored file is drawn once the template has pages, when its holder opens it, whether the issue is archived
+     * or not. As for a missing file, nobody is written to and nothing is logged as a regeneration. A good PDF stays.
+     */
+    public function test_an_empty_stored_certificate_is_drawn_when_it_is_opened(): void {
+        global $CFG, $DB;
+        $this->preventResetByRollback();
+        // Of the lock types core offers, a file lock is the one the same process cannot take twice.
+        $CFG->lock_factory = \core\lock\file_lock_factory::class;
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma']);
+        $this->redirectMessages();
+        $issue = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $archived = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $DB->set_field('tool_certificate_issues', 'archived', 1, ['id' => $archived->id]);
+        foreach ([$issue, $archived] as $empty) {
+            $this->assertEquals(0, $this->pdf_of((int) $empty->id)->get_filesize());
+        }
+        $this->certgenerator->create_page($template->get_id());
+
+        $locked = [];
+        scripted_file_system::install(function () use (&$locked, $issue): void {
+            $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issue->id}", 0);
+            $locked[] = !$lock;
+            if ($lock) {
+                $lock->release();
+            }
+        });
+        $sink = $this->redirectMessages();
+        $events = $this->redirectEvents();
+        // What view.php does for each reader.
+        $open = fn(\stdClass $issue) => template::instance((int) $issue->templateid)
+            ->get_issue_file_url($DB->get_record('tool_certificate_issues', ['id' => $issue->id]));
+        $open($issue);
+        $drawn = $this->pdf_of((int) $issue->id);
+        $this->assertGreaterThan(0, $drawn->get_filesize());
+        $this->assertStringStartsWith('%PDF', $drawn->get_content());
+        $this->assertSame([true], $locked);
+        $open($archived);
+        $this->assertGreaterThan(0, $this->pdf_of((int) $archived->id)->get_filesize());
+        $this->assertSame(0, $sink->count());
+        $this->assertEmpty(array_filter(
+            $events->get_events(),
+            fn($event): bool => $event instanceof event\certificate_regenerated
+        ));
+
+        // Control: the PDF there is now is served as it is.
+        $calls = scripted_file_system::$calls;
+        $open($issue);
+        $this->assertSame($calls, scripted_file_system::$calls);
+        $this->assertEquals($drawn->get_id(), $this->pdf_of((int) $issue->id)->get_id());
+    }
+
+    /**
+     * An issue revoked after the reader's request read it is not drawn over its empty file.
+     */
+    public function test_an_empty_certificate_of_a_revoked_issue_is_not_drawn(): void {
+        global $DB;
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma']);
+        $this->redirectMessages();
+        $gone = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $kept = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $this->certgenerator->create_page($template->get_id());
+        // The row goes first in the deletion of an issue that another request is in the middle of.
+        $DB->delete_records('tool_certificate_issues', ['id' => $gone->id]);
+
+        scripted_file_system::install(fn() => null);
+        try {
+            template::instance($template->get_id())->get_issue_file($gone);
+            $this->fail('A revoked issue was drawn');
+        } catch (\dml_missing_record_exception $e) {
+            $this->assertSame('tool_certificate_issues', $e->tablename);
+        }
+        $this->assertSame(0, scripted_file_system::$calls);
+
+        // Control: the same call with the row there draws the file.
+        $this->assertGreaterThan(0, template::instance($template->get_id())->get_issue_file($kept)->get_filesize());
+        $this->assertSame(1, scripted_file_system::$calls);
+    }
+
+    /**
+     * A regeneration draws an empty certificate even when a newer drawing left it so: there is no PDF to keep.
+     */
+    public function test_a_regeneration_does_not_keep_a_newer_empty_certificate(): void {
+        global $DB;
+        $this->redirectMessages();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma']);
+        $issue = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $this->certgenerator->create_page($template->get_id());
+        $newer = [PHP_INT_MAX, time() + HOURSECS];
+        $regenerate = function () use ($DB, $issue, $newer): \stored_file {
+            $DB->set_field('tool_certificate_issues', 'data', json_encode([
+                task\regenerate_certificates::DATA_DRAWN => $newer,
+            ]), ['id' => $issue->id]);
+            return template::instance((int) $issue->templateid)
+                ->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issue->id]), true);
+        };
+
+        $file = $regenerate();
+        $this->assertGreaterThan(0, $file->get_filesize());
+
+        // Control: the PDF of a newer drawing stays.
+        $this->assertEquals($file->get_id(), $regenerate()->get_id());
+    }
+
+    /**
+     * Certificates issued with the object that made the template have every page saved since it was first read.
+     */
+    public function test_a_template_draws_the_pages_it_got_after_it_was_read(): void {
+        $this->redirectMessages();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma']);
+        $this->assertCount(0, $template->get_pages());
+        // Another object saves the page, as the generator does with an id.
+        $first = $this->certgenerator->create_page($template->get_id());
+        $issue = $this->certgenerator->issue($template, self::getDataGenerator()->create_user());
+        $this->assertGreaterThan(0, $this->pdf_of((int) $issue->id)->get_filesize());
+
+        $this->assertSame([(int) $first->get_id()], array_map('intval', array_keys($template->get_pages())));
+        $second = $this->certgenerator->create_page($template);
+        $this->assertSame(
+            [(int) $first->get_id(), (int) $second->get_id()],
+            array_map('intval', array_keys($template->get_pages()))
+        );
+    }
+
+    /**
      * A deletion of a template that ends midway leaves its pages, so the certificates left can be printed, and
      * deleting it again finishes.
      */
