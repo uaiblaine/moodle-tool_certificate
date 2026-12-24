@@ -453,10 +453,10 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * A request made while another runs draws again only the certificate that was being drawn, which may have been read
-     * from the template before it was corrected; the ones drawn afterwards are done.
+     * A request made while another runs draws again everything that run draws, also what it drew after the request: the
+     * process kept the site's settings of its start, and the request may be there because one was corrected.
      */
-    public function test_a_request_made_during_a_run_draws_again_what_was_being_drawn(): void {
+    public function test_a_request_made_during_a_run_draws_again_all_of_that_run(): void {
         global $DB;
         $this->resetAfterTest();
         $this->preventResetByRollback();
@@ -478,12 +478,51 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $drawn = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
         $sink->clear();
 
-        // The first two began before the second request, the third after it.
+        // The third was drawn after the second request, by the run that began before it.
         $this->run_everything_queued();
-        $this->assertSame([$userids[0], $userids[1]], $this->written_to($sink));
-        $this->assertNotSame($drawn[0], $this->file_id($issueids[0]));
-        $this->assertNotSame($drawn[1], $this->file_id($issueids[1]));
-        $this->assertSame($drawn[2], $this->file_id($issueids[2]));
+        $this->assertSame($userids, $this->written_to($sink));
+        foreach ($issueids as $i => $issueid) {
+            $this->assertNotSame($drawn[$i], $this->file_id($issueid), "certificate {$i}");
+        }
+
+        // Control: two requests made before either runs draw each certificate once.
+        $sink->clear();
+        $this->queue_all($template);
+        $this->queue_all($template);
+        $this->run_everything_queued();
+        $this->assertSame($userids, $this->written_to($sink));
+    }
+
+    /**
+     * A cron process that was running when the request was made, with the site's settings of its start, leaves the
+     * request to a process that starts afterwards.
+     */
+    public function test_a_request_is_left_to_a_cron_process_that_starts_after_it(): void {
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $user = $this->getDataGenerator()->create_user();
+        $this->certgenerator->issue($template, $user);
+        $sink->clear();
+        $cron = function (int $processstart): void {
+            ob_start();
+            try {
+                \core\cron::run_adhoc_tasks(time(), 0, false, $processstart, null, regenerate_certificates::class);
+            } finally {
+                ob_end_clean();
+            }
+        };
+
+        $this->queue_all($template);
+        $cron(time() - MINSECS);
+        $this->assertSame([], $this->written_to($sink));
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(regenerate_certificates::class));
+
+        $cron(time());
+        $this->assertSame([(int) $user->id], $this->written_to($sink));
+        $this->assertCount(0, \core\task\manager::get_adhoc_tasks(regenerate_certificates::class));
     }
 
     /**

@@ -138,7 +138,10 @@ Security notes
   two pages per IP at the reverse proxy or the WAF: codes keep their historical format, which is no secret on its own.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
   before any is read. A queued request passes over a certificate that another one regenerated since it was made, unless it
-  sends messages and the other sent none, so requests that overlap write once to each holder.
+  sends messages and the other sent none, so requests that wait in the queue together write once to each holder. A request
+  made while another runs does again all that the running one does, and writes to those holders again: the running one
+  keeps the site's settings of its start. A request also makes the cron processes that run at that moment end after their
+  current task, as purging the caches does, and the next cron takes it with the site's current settings.
 - **Separate groups.** In a course with separate groups, a teacher who does not access all groups (`moodle/site:accessallgroups`)
   views, regenerates and revokes only the certificates of the members of their own groups. The course certificate
   activity's own group mode decides for the certificates it issued. Verifying a code asks no group.

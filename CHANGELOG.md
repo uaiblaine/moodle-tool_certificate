@@ -142,14 +142,17 @@
 - Restoring or importing into a course after deleting its contents no longer deletes the certificates issued in it: they
   are deleted when the course itself is
 - The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
-  run continues where it stopped, so nobody is written to twice. The ones that failed are tried again, alone, by the next
-  attempts of the task; a run ends after 100 new failures. Requests that overlap, whoever made them and in whatever
-  order they run, the action of one certificate included, write once to each holder: each certificate records when it
-  was last regenerated and when its message went out, and a request passes over the ones regenerated since it was made,
-  unless it sends messages and that regeneration sent none. A certificate issued after the request is no part of it. A
-  certificate whose new PDF cannot be stored keeps the old one, and one whose PDF is missing is regenerated as any other:
-  the name on the verification page follows the PDF, and the event is logged. The user picture element prints nothing for a deleted user whose context core removed, and a deleted
-  user gets no message
+  run continues where it stopped, so it writes to nobody twice. The ones that failed are tried again, alone, by the
+  next attempts of the task; a run ends after 100 new failures. Requests that wait in the queue together, whoever made
+  them and in whatever order they run, write once to each holder, and so does the action of one certificate meanwhile:
+  each certificate records when its last regeneration began and that its message went out, and a request passes over
+  the ones whose regeneration began since it was made, unless it sends messages and that regeneration sent none. A
+  request made while another runs does all of that run's certificates again, with a message to their holders, and is
+  taken by a cron process that starts after it: a site setting corrected before the request is in every certificate. A
+  certificate issued after the request is no part of it. A certificate whose new PDF cannot be stored keeps the old
+  one, and one whose PDF is missing is regenerated as any other: the name on the verification page follows the PDF,
+  and the event is logged. The user picture element prints nothing for a deleted user whose context core removed, and
+  a deleted user gets no message
 - WebP images are printed again, as PNG, which keeps their transparency, where PHP's GD library reads WebP. The image and
   digital signature elements and the shared images form refuse a new image a certificate cannot print (a compressed SVG,
   an SVG with a document type, a WebP without that support) instead of leaving it out of the PDF; one stored before stays

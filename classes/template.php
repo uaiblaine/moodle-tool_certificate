@@ -973,8 +973,8 @@ class template {
      * An issue revoked or erased meanwhile gets no file and no message: its row is looked for again after the PDF is
      * stored, since drawing takes time.
      *
-     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data when it began to
-     * draw and, once it went out, its message. A queued request reads those marks under the same lock, so it passes over
+     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data when it began and,
+     * once it went out, its message. A queued request reads those marks under the same lock, so it passes over
      * what another regeneration did since it was made.
      *
      * @param \stdClass $issue
@@ -996,7 +996,8 @@ class template {
             return $this->store_issue_file($issue, $sendnotification);
         }
         // Read before the wait for the lock and before the template's pages: a change made later is not in this drawing.
-        $mark = task\regenerate_certificates::get_mark();
+        // A queued request's is that of its attempt.
+        $mark = $request?->get_attempt_mark() ?? task\regenerate_certificates::get_mark();
         $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issue->id}", 30);
         if (!$lock) {
             throw new \moodle_exception('locktimeout');
