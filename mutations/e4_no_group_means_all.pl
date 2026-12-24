@@ -1,1 +1,1 @@
-s/if \(!\$groupids\) \{/if (false) {/;
+s/if \(\$groupids === \[\]\) \{/if (false) {/;

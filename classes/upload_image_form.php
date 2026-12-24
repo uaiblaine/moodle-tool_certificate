@@ -72,6 +72,27 @@ class upload_image_form extends \moodleform {
     }
 
     /**
+     * Refuses a new image the certificates cannot print.
+     *
+     * @param array $data the submitted data
+     * @param array $files the submitted files
+     * @return array errors keyed by field
+     */
+    public function validation($data, $files) {
+        $errors = parent::validation($data, $files);
+        $unprintable = element_helper::get_unprintable_draft_images(
+            (int) $data['certificateimage'],
+            (int) \context_system::instance()->id,
+            'image',
+            0
+        );
+        if ($unprintable) {
+            $errors['certificateimage'] = get_string('imagenotprintable', 'tool_certificate', s(implode(', ', $unprintable)));
+        }
+        return $errors;
+    }
+
+    /**
      * Fill in the current page data for this certificate.
      */
     public function definition_after_data() {

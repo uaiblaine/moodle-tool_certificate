@@ -1,1 +1,1 @@
-s/if \(\(int\) \$course->groupmode === SEPARATEGROUPS && /if (false && /;
+s/\(int\) \$groupmode !== SEPARATEGROUPS/true/;

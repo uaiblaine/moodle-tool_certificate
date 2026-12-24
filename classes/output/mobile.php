@@ -46,7 +46,7 @@ class mobile {
         // Since the mobile app does not support pagination, we aim to restrict the results to a single page.
         $rawdata = certificate::get_issues_for_user($userid, 0, certificate::ISSUES_PER_PAGE, 'timecreated DESC, id DESC');
         foreach ($rawdata as $issue) {
-            $context = \context::instance_by_id($issue->contextid);
+            $context = \tool_certificate\persistent\template::resolve_context((int) $issue->contextid);
             $certificates[] = [
                 'id' => $issue->id,
                 'name' => format_string($issue->name, true, ['context' => $context, 'escape' => false]),
@@ -175,8 +175,9 @@ class mobile {
      * @return string The LinkedIn Add to Profile URL.
      */
     private static function get_linkedin_url(\stdClass $issue): string {
+        $context = \tool_certificate\persistent\template::resolve_context((int) $issue->contextid);
         $params = [
-            'name' => $issue->name,
+            'name' => format_string($issue->name, true, ['context' => $context, 'escape' => false]),
             'issueYear' => date('Y', (int)$issue->timecreated),
             'issueMonth' => date('m', (int)$issue->timecreated),
             'certId' => $issue->code,

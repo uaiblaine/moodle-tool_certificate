@@ -256,6 +256,41 @@ function tool_certificate_upgrade_add_permission_condition_to_reports() {
 }
 
 /**
+ * Repairs what older versions left in a context that is gone or is not the template's.
+ *
+ * A template of a deleted course moves to the system context, available to no course, where who manages the whole site
+ * finds it. The custom field values of the certificates issued outside a course move to their template's context, which
+ * the template may have left since. Running it twice changes nothing.
+ */
+function tool_certificate_upgrade_repair_contexts(): void {
+    global $DB;
+    $systemcontext = context_system::instance();
+    $templates = $DB->get_records_sql(
+        'SELECT ct.id
+           FROM {tool_certificate_templates} ct
+      LEFT JOIN {context} ctx ON ctx.id = ct.contextid
+          WHERE ctx.id IS NULL'
+    );
+    foreach ($templates as $template) {
+        $DB->update_record(
+            'tool_certificate_templates',
+            (object) ['id' => $template->id, 'contextid' => $systemcontext->id, 'shared' => 0]
+        );
+    }
+
+    $handler = \tool_certificate\customfield\issue_handler::create();
+    $templates = $DB->get_records_sql(
+        'SELECT ct.id, ct.contextid
+           FROM {tool_certificate_templates} ct
+          WHERE EXISTS (SELECT 1 FROM {tool_certificate_issues} ci
+                         WHERE ci.templateid = ct.id AND (ci.courseid IS NULL OR ci.courseid = 0))'
+    );
+    foreach ($templates as $template) {
+        $handler->move_values_to_context((int) $template->id, context::instance_by_id($template->contextid));
+    }
+}
+
+/**
  * Encrypts the passphrase every digital signature element stored in plain text.
  *
  * The element still reads a plain-text passphrase, so a certificate issued before this step runs is signed alike;

@@ -163,14 +163,17 @@ class template {
 
     /**
      * Handles deleting the template.
+     *
+     * The issues go first: a deletion a time limit interrupts leaves a template that still has its pages, so the
+     * certificates left can be printed, and deleting it again finishes the job.
      */
     public function delete() {
+        // Revoke certificate issues.
+        $this->revoke_issues();
+
         foreach ($this->get_pages() as $page) {
             $page->delete();
         }
-
-        // Revoke certificate issues.
-        $this->revoke_issues();
 
         $event = \tool_certificate\event\template_deleted::create_from_template($this);
 
@@ -369,6 +372,22 @@ class template {
     }
 
     /**
+     * Moves the template to another context with everything stored in its own: the elements' files and the custom field
+     * values of the certificates issued from it outside a course.
+     *
+     * @param \context $newcontext
+     */
+    public function move_to_context(\context $newcontext): void {
+        if ((int) $this->persistent->get('contextid') === (int) $newcontext->id) {
+            return;
+        }
+        $this->move_files_to_new_context((int) $newcontext->id);
+        $this->persistent->set('contextid', (int) $newcontext->id);
+        $this->persistent->update();
+        issue_handler::create()->move_values_to_context((int) $this->get_id(), $newcontext);
+    }
+
+    /**
      * Move page up or down one
      *
      * @param int $pageid
@@ -500,12 +519,12 @@ class template {
     }
 
     /**
-     * Returns the context id.
+     * Returns the context of the template ({@see persistent\template::resolve_context()}).
      *
      * @return \context the context
      */
     public function get_context(): \context {
-        return \context::instance_by_id($this->persistent->get('contextid'));
+        return $this->persistent->get_context();
     }
 
     /**
@@ -709,14 +728,27 @@ class template {
     /**
      * If the current user may regenerate the file of an issue and notify its recipient.
      *
-     * The issue's own template and context decide, never a template the request names beside it.
+     * The issue's own template and context decide, never a template the request names beside it, and in a course with
+     * separate groups its holder must be one the user reaches ({@see permission::reaches_issue_holder()}).
      *
      * @param \stdClass $issue A row of tool_certificate_issues
      * @return bool
      */
     public static function can_regenerate_issue(\stdClass $issue): bool {
         $template = self::instance((int) $issue->templateid);
-        return $template->can_issue((int) $issue->userid, $template->get_issue_context($issue));
+        $context = $template->get_issue_context($issue);
+        return $template->can_issue((int) $issue->userid, $context)
+            && permission::reaches_issue_holder($template, $issue, $context);
+    }
+
+    /**
+     * If the current user may revoke an issue: who may regenerate it may ({@see self::can_regenerate_issue()}).
+     *
+     * @param \stdClass $issue A row of tool_certificate_issues
+     * @return bool
+     */
+    public static function can_revoke_issue(\stdClass $issue): bool {
+        return self::can_regenerate_issue($issue);
     }
 
     /**
@@ -743,7 +775,7 @@ class template {
      * @return array [string $where, array $params] a condition on that table, with named parameters
      */
     public function get_issuable_users_sql(string $alias = 'u'): array {
-        global $CFG, $USER;
+        global $CFG;
 
         $where = "{$alias}.deleted = 0 AND {$alias}.confirmed = 1 AND {$alias}.id <> :issuableguestid AND "
             . \tool_certificate\certificate::get_users_subquery($alias);
@@ -753,17 +785,31 @@ class template {
         if (!$coursecontext || (int) $coursecontext->instanceid === (int) SITEID) {
             return [$where, $params];
         }
-        $groupids = 0;
-        $course = get_course((int) $coursecontext->instanceid);
-        if ((int) $course->groupmode === SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $coursecontext)) {
-            $groupids = array_keys(groups_get_all_groups((int) $course->id, (int) $USER->id, 0, 'g.id'));
-            if (!$groupids) {
-                // No group of their own: nobody, never everybody (get_enrolled_sql() reads an empty list as no filter).
-                return ['1 = 0', []];
-            }
+        $groupids = permission::get_limiting_groups($coursecontext);
+        if ($groupids === []) {
+            // No group of their own: nobody, never everybody (get_enrolled_sql() reads an empty list as no filter).
+            return ['1 = 0', []];
         }
-        [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext, '', $groupids, true);
+        [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext, '', $groupids ?? 0, true);
         return ["{$where} AND {$alias}.id IN ({$enrolledsql})", $params + $enrolledparams];
+    }
+
+    /**
+     * The users who hold no certificate of this template that is still valid, whoever issued it: the issue form offers
+     * and accepts only them. An archived certificate still verifies, so it counts.
+     *
+     * @param string $alias the alias of the {user} table in the caller's query
+     * @return array [string $where, array $params] a condition on that table, with named parameters
+     */
+    public function get_users_without_valid_issue_sql(string $alias = 'u'): array {
+        $where = "NOT EXISTS (SELECT 1
+                                FROM {tool_certificate_issues} heldissue
+                               WHERE heldissue.userid = {$alias}.id AND heldissue.templateid = :heldtemplateid
+                                     AND (heldissue.expires IS NULL OR heldissue.expires = 0 OR heldissue.expires > :heldnow))";
+        return [$where, [
+            'heldtemplateid' => (int) $this->get_id(),
+            'heldnow' => \core\di::get(\core\clock::class)->time(),
+        ]];
     }
 
     /**
@@ -904,8 +950,15 @@ class template {
             $issue = $this->get_issue_from_code($issue->code);
 
             // Create the issue file and send notification.
-            $issuefile = $this->create_issue_file($issue);
-            self::send_issue_notification($issue, $issuefile);
+            try {
+                $issuefile = $this->create_issue_file($issue);
+                self::send_issue_notification($issue, $issuefile);
+            } catch (\dml_missing_record_exception $e) {
+                // Revoked or erased while its PDF was drawn: nothing to store or tell. Any other missing record is an error.
+                if ($DB->record_exists('tool_certificate_issues', ['id' => $issue->id])) {
+                    throw $e;
+                }
+            }
         } finally {
             component_class_callback(\tool_tenant\config::class, 'pop', []);
         }
@@ -917,10 +970,15 @@ class template {
      * Creates stored file for an issue, if the file already exists and $regenerate is false,
      * we return the existing file.
      *
+     * An issue revoked or erased meanwhile gets no file and no message: its row is looked for again after the PDF is
+     * stored, since drawing takes time.
+     *
      * @param \stdClass $issue
      * @param bool $regenerate
      * @param bool $sendnotification
      * @return \stored_file
+     * @throws \dml_missing_record_exception when the issue no longer exists
+     * @throws \moodle_exception emptycertificatenotstored when a regeneration would replace the stored PDF with an empty one
      */
     public function create_issue_file(\stdClass $issue, bool $regenerate = false, bool $sendnotification = false): \stored_file {
         global $DB;
@@ -928,10 +986,8 @@ class template {
         if ($regenerate) {
             // A regeneration task holds rows it read minutes ago: what was written since (an erasure by a privacy
             // request, a value an element froze) is read again, so neither the PDF nor the row brings the old data back.
-            $current = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id]);
-            if ($current !== false) {
-                $issue->data = $current;
-            }
+            $current = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id], MUST_EXIST);
+            $issue->data = $current;
         }
         // Generate issue pdf contents.
         $filecontents = $this->generate_pdf(false, $issue, true);
@@ -956,15 +1012,42 @@ class template {
             $file->filename
         );
         if ($storedfile && $regenerate) {
+            if ((string) $filecontents === '' && $storedfile->get_filesize() > 0) {
+                // A template without pages draws nothing: the good PDF stays.
+                throw new \moodle_exception('emptycertificatenotstored', 'tool_certificate');
+            }
             $storedfile->delete();
             $isaregeneration = true;
         } else if ($storedfile && !$regenerate) {
             return $storedfile;
         }
 
-        $filecreated = $fs->create_file_from_string($file, $filecontents);
+        try {
+            $filecreated = $fs->create_file_from_string($file, $filecontents);
+        } catch (\stored_file_creation_exception $e) {
+            // Another request that draws the same certificate stored its file since the lookup: that is the file.
+            $filecreated = $fs->get_file(
+                $file->contextid,
+                $file->component,
+                $file->filearea,
+                $file->itemid,
+                $file->filepath,
+                $file->filename
+            );
+            if (!$filecreated) {
+                throw $e;
+            }
+        }
+
+        // The row deleted while the PDF was drawn: nobody would find the file again, and its holder is told nothing.
+        $current = $DB->get_record('tool_certificate_issues', ['id' => $issue->id], 'id, data');
+        if (!$current) {
+            $filecreated->delete();
+            throw new \dml_missing_record_exception('tool_certificate_issues', '', ['id' => $issue->id]);
+        }
 
         if ($isaregeneration && $user = $DB->get_record('user', ['id' => $issue->userid])) {
+            $issue->data = $current->data;
             $issuedata = @json_decode($issue->data, true);
             $issuedata['userfullname'] = fullname($user);
             $issue->data = json_encode($issuedata);
@@ -1031,17 +1114,27 @@ class template {
      * @param \stored_file $file
      */
     private function send_issue_notification(\stdClass $issue, \stored_file $file): void {
-        global $DB;
+        global $CFG, $DB;
 
         $user = core_user::get_user($issue->userid);
-        $userfullname = fullname($user, true);
+        if (!$user || $user->deleted) {
+            return;
+        }
         $mycertificatesurl = new moodle_url('/admin/tool/certificate/my.php');
-        $subject = get_string('notificationsubjectcertificateissued', 'tool_certificate');
-        $fullmessage = get_string(
-            'notificationmsgcertificateissued',
-            'tool_certificate',
-            ['fullname' => $userfullname, 'url' => $mycertificatesurl->out(false)]
-        );
+        // The message is the recipient's, whoever issues: a teacher, or cron as the administrator.
+        $currentlang = force_current_language($user->lang ?: $CFG->lang);
+        try {
+            $userfullname = fullname($user, true);
+            $subject = get_string('notificationsubjectcertificateissued', 'tool_certificate');
+            $fullmessage = get_string(
+                'notificationmsgcertificateissued',
+                'tool_certificate',
+                ['fullname' => $userfullname, 'url' => $mycertificatesurl->out(false)]
+            );
+            $contexturlname = get_string('mycertificates', 'tool_certificate');
+        } finally {
+            force_current_language($currentlang);
+        }
 
         $message = new message();
         $message->courseid = $issue->courseid ?? SITEID;
@@ -1052,7 +1145,7 @@ class template {
         $message->userto = $user;
         $message->subject = $subject;
         $message->contexturl = $mycertificatesurl;
-        $message->contexturlname = get_string('mycertificates', 'tool_certificate');
+        $message->contexturlname = $contexturlname;
         $message->fullmessage = html_to_text($fullmessage);
         $message->fullmessagehtml = $fullmessage;
         $message->fullmessageformat = FORMAT_HTML;
@@ -1092,17 +1185,53 @@ class template {
         issue_handler::create()->delete_instance((int) $issue->id);
         get_file_storage()->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
         $DB->delete_records('tool_certificate_issues', ['id' => $issue->id]);
+        // Again: a request that was drawing the PDF may have stored it before the row went ({@see self::create_issue_file()}).
+        get_file_storage()->delete_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issue->id);
     }
 
     /**
      * Deletes issues of a templateid. Used when deleting a template.
      */
     protected function revoke_issues() {
+        self::for_each_issue(['templateid' => $this->get_id()], fn(\stdClass $issue) => $this->revoke_issue($issue->id));
+    }
+
+    /**
+     * Deletes the issues made in a course, when the course itself is deleted.
+     *
+     * @param int $courseid
+     */
+    public static function delete_course_issues(int $courseid): void {
+        self::for_each_issue(['courseid' => $courseid], fn(\stdClass $issue) => self::delete_issue($issue));
+    }
+
+    /**
+     * Passes every issue that matches to a function, a chunk of rows at a time: a template or a course may have tens of
+     * thousands.
+     *
+     * @param array $conditions the columns the issues match
+     * @param callable $callback receives the row of tool_certificate_issues
+     */
+    private static function for_each_issue(array $conditions, callable $callback): void {
         global $DB;
-        $issues = $DB->get_records('tool_certificate_issues', ['templateid' => $this->get_id()]);
-        foreach ($issues as $issue) {
-            self::revoke_issue($issue->id);
-        }
+        $where = implode(' AND ', array_map(fn(string $column) => "{$column} = :{$column}", array_keys($conditions)));
+        $lastid = 0;
+        do {
+            \core_php_time_limit::raise(HOURSECS);
+            $issues = $DB->get_records_select(
+                'tool_certificate_issues',
+                "{$where} AND id > :lastid",
+                $conditions + ['lastid' => $lastid],
+                'id',
+                '*',
+                0,
+                500
+            );
+            foreach ($issues as $issue) {
+                $callback($issue);
+                $lastid = (int) $issue->id;
+            }
+        } while ($issues);
     }
 
     /**

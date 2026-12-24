@@ -22,6 +22,11 @@ use core_form\external\dynamic_form as dynamic_form_service;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use tool_certificate\template;
+use tool_certificate\scripted_file_system;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../fixtures/scripted_file_system.php');
 
 /**
  * Whom the issue form issues to, entered through core's dynamic form service.
@@ -220,5 +225,78 @@ final class certificate_issues_test extends \advanced_testcase {
         $answer = $this->submit([$this->learner->id]);
         $this->assertTrue($answer['submitted']);
         $this->assertSame(1, $this->issues());
+    }
+
+    /**
+     * A user who holds a valid certificate of the template, whom the selector does not offer, is refused, also when they
+     * hold an expired one; a user whose certificate expired is issued.
+     */
+    public function test_a_holder_of_a_valid_certificate_is_refused(): void {
+        global $DB;
+        $this->redirectMessages();
+        $renewed = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->certgenerator->issue($this->template, $renewed, time() - DAYSECS);
+        $this->certgenerator->issue($this->template, $renewed, time() + YEARSECS);
+        $this->certgenerator->issue($this->template, $this->learner, time() - DAYSECS);
+        $this->setUser($this->teacher);
+
+        $answer = $this->submit([$this->learner->id, $renewed->id]);
+        $this->assertFalse($answer['submitted']);
+        $this->assertStringContainsString(s(get_string('usersholdvalidcertificate', 'tool_certificate')), $answer['html']);
+        $this->assertSame(3, $this->issues());
+
+        // Control: the learner whose certificate expired is issued.
+        $answer = $this->submit([$this->learner->id]);
+        $this->assertTrue($answer['submitted']);
+        $this->assertSame('1', $answer['data']);
+        $this->assertSame(4, $this->issues());
+        $this->assertSame(2, $DB->count_records('tool_certificate_issues', ['userid' => $this->learner->id]));
+    }
+
+    /**
+     * Another submission that issued to the same user after this one was validated leaves nothing to issue.
+     */
+    public function test_a_certificate_issued_meanwhile_is_not_issued_twice(): void {
+        $this->redirectMessages();
+        $second = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->setUser($this->teacher);
+        // While the first user's PDF is stored, the other submission issues to the second.
+        scripted_file_system::install(fn(int $call) => $call === 1 ? $this->certgenerator->issue($this->template, $second) : null);
+        $answer = $this->submit([$this->learner->id, $second->id]);
+        scripted_file_system::uninstall();
+
+        $this->assertTrue($answer['submitted']);
+        $this->assertSame('1', $answer['data']);
+        $this->assertSame(2, $this->issues());
+    }
+
+    /**
+     * A certificate that fails does not stop the ones after it, and the person is told.
+     */
+    public function test_a_failure_does_not_stop_the_other_certificates(): void {
+        global $DB;
+        $this->preventResetByRollback();
+        $second = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+        $sink = $this->redirectMessages();
+        $this->setUser($this->teacher);
+        scripted_file_system::install(
+            fn(int $call) => $call === 1 ? throw new \moodle_exception('storedfileproblem', 'error') : null
+        );
+        try {
+            $this->submit([$this->learner->id, $second->id]);
+            $this->fail('The failure was not told');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('issuesfailed', $e->errorcode);
+            $this->assertEquals((object) ['failed' => 1, 'issued' => 1], $e->a);
+        } finally {
+            scripted_file_system::uninstall();
+        }
+        $this->assertDebuggingCalled();
+        $this->assertTrue($DB->record_exists('tool_certificate_issues', ['userid' => $second->id]));
+        $this->assertEquals([$second->id], array_column($sink->get_messages(), 'useridto'));
+
+        // Control: without a failure the submission answers with the number issued.
+        $third = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->assertSame('1', $this->submit([$third->id])['data']);
     }
 }

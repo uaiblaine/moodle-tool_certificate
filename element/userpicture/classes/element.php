@@ -69,9 +69,9 @@ class element extends \tool_certificate\element {
         global $CFG;
         $imageinfo = @json_decode($this->get_data(), true) + ['width' => 0, 'height' => 0];
 
-        // Get files in the user icon area.
-        $context = \context_user::instance($user->id);
-        $files = get_file_storage()->get_area_files($context->id, 'user', 'icon', 0, 'filename', false);
+        // Get files in the user icon area. A deleted user's context goes in a cleanup: their certificate has no picture.
+        $context = \context_user::instance($user->id, IGNORE_MISSING);
+        $files = $context ? get_file_storage()->get_area_files($context->id, 'user', 'icon', 0, 'filename', false) : [];
         $file = reset($files);
 
         // Show image if we found one.

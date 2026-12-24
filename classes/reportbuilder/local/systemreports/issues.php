@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace tool_certificate\reportbuilder\local\systemreports;
 
 use core_reportbuilder\local\entities\user;
+use core_reportbuilder\local\helpers\database;
 use core_reportbuilder\local\report\action;
 use core_reportbuilder\system_report;
 use lang_string;
@@ -106,6 +107,7 @@ class issues extends system_report {
      * Initialise report, we need to set the main table, load our entities and set columns/filters
      */
     protected function initialise(): void {
+        global $DB;
         // Our main entity, it contains all of the column definitions that we need.
         $entitymain = new issue();
         $entitymainalias = $entitymain->get_table_alias('tool_certificate_issues');
@@ -132,7 +134,7 @@ class issues extends system_report {
         $this->add_join("JOIN {user} {$useralias} ON {$useralias}.id = {$entitymainalias}.userid");
 
         // Any columns required by actions should be defined here to ensure they're always available.
-        $requiredcolumns = ['code', 'id', 'userid', 'templateid'];
+        $requiredcolumns = ['code', 'id', 'userid', 'templateid', 'courseid'];
         $this->add_base_fields("{$entitymainalias}." . implode(", {$entitymainalias}.", $requiredcolumns));
 
         // Add callback for tenant feature.
@@ -153,6 +155,16 @@ class issues extends system_report {
                 $this->add_join($groupjoin->joins, $groupjoin->params, false);
                 $this->add_base_condition_sql($groupjoin->wheres);
             }
+        }
+
+        // A course's own template: with separate groups, a teacher reads the issues of the members of their groups.
+        $groupids = $canview && !$ismodule ? permission::get_limiting_groups($this->get_context()) : null;
+        if ($groupids !== null) {
+            [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, database::generate_param_name() . '_', true, 0);
+            $this->add_base_condition_sql(
+                "EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = {$useralias}.id AND gm.groupid {$insql})",
+                $params
+            );
         }
 
         $this->add_columns();
@@ -291,8 +303,9 @@ class issues extends system_report {
             ],
             false,
             new lang_string('regenerateissuefile', 'tool_certificate')
-        ))->add_callback(function () {
-            return $this->get_template()->can_issue($this->userid, $this->get_context());
+        ))->add_callback(function (stdClass $row) {
+            return $this->get_template()->can_issue($this->userid, $this->get_context())
+                && permission::reaches_issue_holder($this->get_template(), $row, $this->get_context());
         }));
 
         // Revoke.
@@ -305,8 +318,9 @@ class issues extends system_report {
             ],
             false,
             new lang_string('revoke', 'tool_certificate')
-        ))->add_callback(function () {
-            return $this->get_template()->can_issue($this->userid, $this->get_context());
+        ))->add_callback(function (stdClass $row) {
+            return $this->get_template()->can_issue($this->userid, $this->get_context())
+                && permission::reaches_issue_holder($this->get_template(), $row, $this->get_context());
         }));
     }
 

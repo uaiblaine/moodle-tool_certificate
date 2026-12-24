@@ -169,6 +169,23 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList, Mustache) {
         return mmToPx(value) * 0.352778;
     };
 
+    /**
+     * Draws an element where its stored position puts it.
+     */
+    var placeElement = function() {
+        if ($(this).is('[data-posy]')) {
+            $(this).css('top', mmToPx($(this).data('posy')) + 'px');
+        }
+        if ($(this).is('[data-posx]')) {
+            // For elements with a refpoint calculate the posx of the top left corner.
+            // Refpoint=0 - no change, =1 - move left by half of the width, =2 - move left by the width.
+            var left = mmToPx($(this).data('posx')),
+                refpoint = $(this).data('refpoint') ? parseInt($(this).data('refpoint')) : 0,
+                offset = refpoint ? parseInt($(this).width()) * refpoint / 2 : 0;
+            $(this).css("left", (left - offset) + 'px');
+        }
+    };
+
     var recalculatePDF = function() {
         var page = $(this);
         page.css("width", mmToPx(page.data('pagewidth')) + 'px');
@@ -182,17 +199,7 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList, Mustache) {
         page.find('[data-fontsize]').each(function() {
             $(this).css('font-size', ptToPx($(this).data('fontsize')) + 'px');
         });
-        page.find('[data-posy]').each(function() {
-            $(this).css('top', mmToPx($(this).data('posy')) + 'px');
-        });
-        page.find('[data-posx]').each(function() {
-            // For elements with a refpoint calculate the posx of the top left corner.
-            // Refpoint=0 - no change, =1 - move left by half of the width, =2 - move left by the width.
-            var left = mmToPx($(this).data('posx')),
-                refpoint = $(this).data('refpoint') ? parseInt($(this).data('refpoint')) : 0,
-                offset = refpoint ? parseInt($(this).width()) * refpoint / 2 : 0;
-            $(this).css("left", (left - offset) + 'px');
-        });
+        page.find('[data-posx], [data-posy]').each(placeElement);
         page.addClass('recalculated');
         // Init draggable.
         page.find('[data-drag-type="move"]').draggable();
@@ -240,7 +247,13 @@ function($, jqui, ModalForm, Notification, Str, Ajax, SortableList, Mustache) {
                     methodname: 'tool_certificate_update_element',
                     args: {id: el.data('id'), posx: left, posy: top}
                 };
-                Ajax.call([request])[0].fail(Notification.exception);
+                Ajax.call([request])[0].done(function() {
+                    el.data({posx: left, posy: top});
+                }).fail(function(error) {
+                    // The move was not saved: the element goes back to where it is stored.
+                    placeElement.call(el);
+                    Notification.exception(error);
+                });
             });
     };
 

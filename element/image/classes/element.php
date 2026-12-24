@@ -77,6 +77,8 @@ class element extends \tool_certificate\element {
             $this->filemanageroptions
         );
 
+        $this->add_printable_image_rule($mform);
+
         if (element_helper::render_shared_image_picker_element($mform)) {
             $mform->addFormRule(function ($data) {
                 $draffiles = file_get_draft_area_info($data['image']);
@@ -104,6 +106,32 @@ class element extends \tool_certificate\element {
             $mform->hideIf('posx', 'isbackground', 'checked');
             $mform->hideIf('posy', 'isbackground', 'checked');
         }
+    }
+
+    /**
+     * Refuses a new image, uploaded or shared, that the certificate cannot print.
+     *
+     * @param \MoodleQuickForm $mform the edit_form instance
+     */
+    protected function add_printable_image_rule($mform): void {
+        $mform->addFormRule(function ($data) {
+            $names = element_helper::get_unprintable_draft_images(
+                (int) ($data['image'] ?? 0),
+                (int) $this->get_template()->get_context()->id,
+                'element',
+                $this->get_id() ? (int) $this->get_id() : null
+            );
+            if ($names) {
+                return ['image' => get_string('imagenotprintable', 'tool_certificate', s(implode(', ', $names)))];
+            }
+            $shared = !empty($data['fileid']) ? element_helper::get_shared_image((int) $data['fileid']) : null;
+            $current = $this->get_id() ? $this->get_shared_file() : null;
+            $ischange = $shared && (!$current || (int) $current->get_id() !== (int) $shared->get_id());
+            if ($ischange && !element_helper::is_printable_image($shared)) {
+                return ['fileid' => get_string('imagenotprintable', 'tool_certificate', s($shared->get_filename()))];
+            }
+            return [];
+        });
     }
 
     /**

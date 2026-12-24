@@ -55,13 +55,12 @@ class issues extends external_api {
         self::validate_context(\context_system::instance());
 
         $issue = self::get_issue_allowed((int) $params['id']);
-        $template = \tool_certificate\template::instance($issue->templateid);
-        if (!$template->can_revoke((int) $issue->userid, $template->get_issue_context($issue))) {
+        if (!\tool_certificate\template::can_revoke_issue($issue)) {
             throw self::issue_not_allowed();
         }
 
         // Delete the issue.
-        $template->revoke_issue($issue->id);
+        \tool_certificate\template::instance($issue->templateid)->revoke_issue($issue->id);
     }
 
     /**
@@ -213,11 +212,9 @@ class issues extends external_api {
         $context = $template->get_context();
 
         [$issuablesql, $issuableparams] = $template->get_issuable_users_sql('u');
-        $join = ' LEFT JOIN {tool_certificate_issues} ci ON u.id = ci.userid AND ci.templateid = :templateid';
-        $where = $issuablesql . ' AND (ci.id IS NULL OR (ci.expires > 0 AND ci.expires < :now))';
-        $params = $issuableparams;
-        $params['templateid'] = $itemid;
-        $params['now'] = \core\di::get(\core\clock::class)->time();
+        [$notheldsql, $notheldparams] = $template->get_users_without_valid_issue_sql('u');
+        $where = $issuablesql . ' AND ' . $notheldsql;
+        $params = $issuableparams + $notheldparams;
 
         $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
         // Custom user profile fields are not supported (MDL-70456). The identity fields the template's context shows.
@@ -231,7 +228,7 @@ class issues extends external_api {
 
         [$wheresql, $whereparams] = users_search_sql($search, 'u', USER_SEARCH_CONTAINS, $extrasearchfields);
         $query = "SELECT u.id, $fields
-            FROM {user} u $join
+            FROM {user} u
             WHERE ($where) AND $wheresql";
         $params += $whereparams;
 

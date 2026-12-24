@@ -31,9 +31,20 @@ use tool_certificate\template;
  */
 class regenerate_certificates extends adhoc_task {
     /**
+     * @var int The new failures that end a run: past them the site is failing (its file store, its mail), not a
+     *     certificate, and the rest waits for the next attempt
+     */
+    public const MAX_FAILURES = 100;
+
+    /**
      * Execute the task
      *
+     * Each finished issue is recorded in the task's own data (the last id done, the ids that failed), so an attempt
+     * after a failure or an interrupted run goes on from there: nobody is written to twice. An issue that fails does
+     * not stop the ones after it; it is tried again, alone, by the next attempts core gives the task.
+     *
      * @return void
+     * @throws \moodle_exception regenerationfailed when an issue failed, so that core tries the task again
      */
     public function execute(): void {
         global $DB;
@@ -41,31 +52,95 @@ class regenerate_certificates extends adhoc_task {
         $actiontype = $this->get_custom_data()->actiontype;
         $templateid = $this->get_custom_data()->templateid;
         $issueids = $this->get_custom_data()->issueids;
-        $sendnotification = $this->get_custom_data()->sendnotification;
+        $lastid = (int) ($this->get_custom_data()->lastid ?? 0);
+        $failedids = array_map('intval', (array) ($this->get_custom_data()->failedids ?? []));
 
         if ($actiontype === 'regenerateall') {
-            $sqlcount = "SELECT COUNT(*) FROM {tool_certificate_issues} WHERE templateid = :templateid AND archived = 0";
-            $params = ['templateid' => $templateid];
-            $sql = "SELECT * FROM {tool_certificate_issues} WHERE templateid = :templateid AND archived = 0 ORDER BY id ASC";
+            $where = "templateid = :templateid AND archived = 0 AND id > :lastid";
+            $params = ['templateid' => $templateid, 'lastid' => $lastid];
         } else {
             [$insql, $params] = $DB->get_in_or_equal($issueids, SQL_PARAMS_NAMED);
-            $sqlcount = "SELECT COUNT(*) FROM {tool_certificate_issues} WHERE id $insql AND archived = 0";
-            $sql = "SELECT * FROM {tool_certificate_issues} WHERE id $insql AND archived = 0 ORDER BY id ASC";
+            $where = "id $insql AND archived = 0 AND id > :lastid";
+            $params['lastid'] = $lastid;
         }
-        $numofissues = $DB->count_records_sql($sqlcount, $params);
-        $issues = $DB->get_recordset_sql($sql, $params);
-
+        $numofissues = $DB->count_records_select('tool_certificate_issues', $where, $params) + count($failedids);
         mtrace("Regenerating users certificates. Number of certificates: $numofissues");
-        foreach ($issues as $issue) {
-            $template = template::instance((int)$issue->templateid);
-            // The task runs as the user who queued it (see queue()), and asks again what the form decided for them.
-            if (!template::can_regenerate_issue($issue)) {
-                mtrace("Skipping issue $issue->id: cannot issue certificate.");
-                continue;
+
+        foreach ($failedids as $issueid) {
+            if ($this->regenerate($issueid)) {
+                $failedids = array_values(array_diff($failedids, [$issueid]));
+                $this->record_progress($lastid, $failedids);
             }
-            $template->create_issue_file($issue, true, (bool) $sendnotification);
+        }
+
+        $newfailures = 0;
+        $issues = $DB->get_recordset_select('tool_certificate_issues', $where, $params, 'id ASC', 'id');
+        foreach ($issues as $issue) {
+            $lastid = (int) $issue->id;
+            if (!$this->regenerate($lastid)) {
+                $failedids[] = $lastid;
+                $newfailures++;
+            }
+            $this->record_progress($lastid, $failedids);
+            if ($newfailures >= self::MAX_FAILURES) {
+                break;
+            }
         }
         $issues->close();
+
+        if ($failedids) {
+            throw new \moodle_exception('regenerationfailed', 'tool_certificate', '', count($failedids));
+        }
+    }
+
+    /**
+     * Regenerates one issue, read now: the list of a long run is as old as its start.
+     *
+     * @param int $issueid
+     * @return bool false when it failed and is worth another attempt; true when it is done or there is nothing to do
+     */
+    private function regenerate(int $issueid): bool {
+        global $DB;
+        try {
+            $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueid, 'archived' => 0]);
+            if (!$issue) {
+                mtrace("Skipping issue $issueid: it no longer exists or is archived.");
+                return true;
+            }
+            // The task runs as the user who queued it (see queue()), and asks again what the form decided for them.
+            if (!template::can_regenerate_issue($issue)) {
+                mtrace("Skipping issue $issueid: cannot issue certificate.");
+                return true;
+            }
+            template::instance((int) $issue->templateid)
+                ->create_issue_file($issue, true, (bool) $this->get_custom_data()->sendnotification);
+        } catch (\Throwable $e) {
+            if ($e instanceof \dml_missing_record_exception && !$DB->record_exists('tool_certificate_issues', ['id' => $issueid])) {
+                mtrace("Skipping issue $issueid: it was removed while its certificate was drawn.");
+                return true;
+            }
+            mtrace("Issue $issueid failed: " . $e->getMessage());
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Records how far the run got: in the task, which core saves when an attempt fails, and in its row, for a run that
+     * ends without a word (a cron container replaced).
+     *
+     * @param int $lastid the last issue id done, or tried
+     * @param int[] $failedids the ids tried that failed
+     */
+    private function record_progress(int $lastid, array $failedids): void {
+        global $DB;
+        $data = $this->get_custom_data();
+        $data->lastid = $lastid;
+        $data->failedids = $failedids;
+        $this->set_custom_data($data);
+        if ($this->get_id()) {
+            $DB->set_field('task_adhoc', 'customdata', $this->get_custom_data_as_string(), ['id' => $this->get_id()]);
+        }
     }
 
     /**

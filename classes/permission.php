@@ -95,6 +95,93 @@ class permission {
     }
 
     /**
+     * The course a "Log in as" made from inside a course confines the session to, 0 for any other session.
+     *
+     * Core confines such a session through has_capability() and require_login() of another course only, so what answers
+     * by "the row is the user's own" asks here.
+     *
+     * @return int the course id
+     */
+    public static function get_loginas_courseid(): int {
+        global $USER;
+        if (!\core\session\manager::is_loggedinas() || empty($USER->loginascontext)) {
+            return 0;
+        }
+        $coursecontext = $USER->loginascontext->get_course_context(false);
+        return $coursecontext && (int) $coursecontext->instanceid !== (int) SITEID ? (int) $coursecontext->instanceid : 0;
+    }
+
+    /**
+     * The groups that limit whom the current user reaches in a course, or in one of its activities.
+     *
+     * @param \context $context a context
+     * @param \cm_info|null $cm the activity whose group mode and grouping decide, null for the course's own mode
+     * @return int[]|null the ids of the user's own groups, none meaning nobody; null when groups limit nothing: outside a
+     *     course, without separate groups, or for a user who accesses all groups
+     */
+    public static function get_limiting_groups(\context $context, ?\cm_info $cm = null): ?array {
+        global $USER;
+        $coursecontext = $context->get_course_context(false);
+        if (!$coursecontext || (int) $coursecontext->instanceid === (int) SITEID) {
+            return null;
+        }
+        $courseid = (int) $coursecontext->instanceid;
+        $groupmode = $cm ? groups_get_activity_groupmode($cm) : get_course($courseid)->groupmode;
+        if (
+            (int) $groupmode !== SEPARATEGROUPS
+                || has_capability('moodle/site:accessallgroups', $cm ? $cm->context : $coursecontext)
+        ) {
+            return null;
+        }
+        $groups = groups_get_all_groups($courseid, (int) $USER->id, $cm ? (int) $cm->groupingid : 0, 'g.id');
+        return array_map('intval', array_keys($groups));
+    }
+
+    /**
+     * If groups let the current user reach the holder of an issue: view, regenerate or revoke it.
+     *
+     * For an issue made in a course by an activity that is still there, that activity's report decides, by its own group
+     * mode and grouping (any of them, when several use the template); otherwise the course's group mode does. With
+     * separate groups the holder must be, now, in one of the user's groups, as in the report: the certificate of a learner
+     * who left the group or the course is left to who accesses all groups.
+     *
+     * @param template $template the issue's template
+     * @param \stdClass $issue a row of tool_certificate_issues
+     * @param \context $context the context the issue is decided in ({@see template::get_issue_context()})
+     * @return bool
+     */
+    public static function reaches_issue_holder(template $template, \stdClass $issue, \context $context): bool {
+        global $DB;
+        $coursecontext = $context->get_course_context(false);
+        if (!$coursecontext || (int) $coursecontext->instanceid === (int) SITEID) {
+            return true;
+        }
+        $limits = [];
+        if ((int) ($issue->courseid ?? 0) === (int) $coursecontext->instanceid) {
+            $cms = get_fast_modinfo((int) $coursecontext->instanceid)->get_instances_of('coursecertificate');
+            $templateids = $cms ? $DB->get_records_list('coursecertificate', 'id', array_keys($cms), '', 'id, template') : [];
+            foreach ($cms as $instanceid => $cm) {
+                if ((int) ($templateids[$instanceid]->template ?? 0) === (int) $template->get_id()) {
+                    $limits[] = self::get_limiting_groups($context, $cm);
+                }
+            }
+        }
+        foreach ($limits ?: [self::get_limiting_groups($context)] as $groupids) {
+            if ($groupids === null) {
+                return true;
+            }
+            if ($groupids) {
+                [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
+                $params['holderid'] = (int) $issue->userid;
+                if ($DB->record_exists_select('groups_members', "userid = :holderid AND groupid {$insql}", $params)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Checks if current user is hidden by tenancy (belongs to another tenant)
      *
      * @uses \tool_tenant\tenancy::is_user_hidden_by_tenancy()
@@ -343,7 +430,9 @@ class permission {
      *
      * The holder reads their own certificate and the organisation's manager their reports'. Anyone else needs a
      * capability in the context, and in a course, or below it, an active way into the course
-     * ({@see self::enters_course()}).
+     * ({@see self::enters_course()}) and, with separate groups, a group in common with the holder
+     * ({@see self::reaches_issue_holder()}). In a session made by "Log in as" from inside a course, the holder's own
+     * certificates are those of that course ({@see self::get_loginas_courseid()}).
      *
      * @param template $template
      * @param \stdClass $issue
@@ -356,7 +445,10 @@ class permission {
             return false;
         }
         if ($issue->userid == $USER->id) {
-            return true;
+            $loginascourseid = self::get_loginas_courseid();
+            if (!$loginascourseid || (int) ($issue->courseid ?? 0) === $loginascourseid) {
+                return true;
+            }
         }
         if (!$context) {
             $context = $template->get_context();
@@ -371,6 +463,7 @@ class permission {
         return has_any_capability(['tool/certificate:issue', 'tool/certificate:viewallcertificates',
                 'tool/certificate:manage', ], $context) &&
             self::enters_course($context) &&
-            !self::is_user_hidden_by_tenancy($issue->userid);
+            !self::is_user_hidden_by_tenancy($issue->userid) &&
+            self::reaches_issue_holder($template, $issue, $context);
     }
 }

@@ -45,7 +45,7 @@ class certificate {
      * @return string
      */
     public static function format_string(string $value, stdClass $row): string {
-        $context = !empty($row->contextid) ? \core\context::instance_by_id((int) $row->contextid) : context_system::instance();
+        $context = \tool_certificate\persistent\template::resolve_context((int) ($row->contextid ?? 0));
         return format_string($value, true, ['context' => $context]);
     }
 

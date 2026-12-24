@@ -122,8 +122,9 @@ class certificate_issues extends dynamic_form {
     }
 
     /**
-     * Refuses a submission that names more users than {@see template::MAX_USERS_PER_ISSUE}, or a user the template may
-     * not be issued to by hand ({@see template::get_issuable_users_sql()}).
+     * Refuses a submission that names more users than {@see template::MAX_USERS_PER_ISSUE}, a user the template may
+     * not be issued to by hand ({@see template::get_issuable_users_sql()}), or one who holds a certificate of it that is
+     * still valid, whom the selector does not offer ({@see template::get_users_without_valid_issue_sql()}).
      *
      * Decided before any certificate is issued. A user id that names nobody gets the answer of a refused one.
      *
@@ -163,8 +164,26 @@ class certificate_issues extends dynamic_form {
         );
         if ((int) $issuable !== count($userids)) {
             $errors['users'] = get_string('usersnotissuable', 'tool_certificate');
+        } else if (count($this->get_users_without_valid_issue($userids)) !== count($userids)) {
+            $errors['users'] = get_string('usersholdvalidcertificate', 'tool_certificate');
         }
         return $errors;
+    }
+
+    /**
+     * The users, of those given, who hold no certificate of the template that is still valid.
+     *
+     * @param int[] $userids
+     * @return int[]
+     */
+    protected function get_users_without_valid_issue(array $userids): array {
+        global $DB;
+        [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'issueuser');
+        [$notheldsql, $notheldparams] = $this->get_template()->get_users_without_valid_issue_sql('u');
+        return $DB->get_fieldset_sql(
+            "SELECT u.id FROM {user} u WHERE u.id {$insql} AND {$notheldsql}",
+            $inparams + $notheldparams
+        );
     }
 
     /**
@@ -188,26 +207,50 @@ class certificate_issues extends dynamic_form {
      * Process the form submission, used if form was submitted via AJAX
      *
      * This method can return scalar values or arrays that can be json-encoded, they will be passed to the caller JS.
-     * Only a submission {@see self::validation()} accepted gets here.
+     * Only a submission {@see self::validation()} accepted gets here. Whether a user holds a valid certificate is asked
+     * again under a lock, so two submissions at the same time issue one. A certificate that fails does not stop the ones
+     * after it; when any failed, the submission ends in an error that says how many, once the others are issued.
      *
      * @return int number of issues created
+     * @throws \moodle_exception issuesfailed when a certificate could not be issued completely
      */
     public function process_dynamic_submission(): int {
         $data = $this->get_data();
+        $lockfactory = \core\lock\lock_config::get_lock_factory('tool_certificate_issue');
 
         $i = 0;
+        $failed = 0;
         $expirydate = certificate_manager::calculate_expirydate(
             $data->expirydatetype,
             $data->expirydateabsolute,
             $data->expirydaterelative
         );
         foreach ($this->get_posted_users((array) $data->users) as $userid) {
-            if ($this->get_template()->can_issue($userid)) {
-                $result = $this->get_template()->issue_certificate($userid, $expirydate);
-                if ($result) {
+            if (!$this->get_template()->can_issue($userid)) {
+                continue;
+            }
+            $lock = $lockfactory->get_lock("t{$this->get_template()->get_id()}_u{$userid}", 10);
+            if (!$lock) {
+                $failed++;
+                continue;
+            }
+            try {
+                if (!$this->get_users_without_valid_issue([$userid])) {
+                    continue;
+                }
+                // The lock is released as soon as the row is there, before the PDF is drawn.
+                if ($this->get_template()->issue_certificate($userid, $expirydate, [], 'tool_certificate', null, $lock)) {
                     $i++;
                 }
+            } catch (\Throwable $e) {
+                $failed++;
+                debugging("The certificate of user {$userid} failed: " . $e->getMessage(), DEBUG_DEVELOPER);
+            } finally {
+                $lock->release();
             }
+        }
+        if ($failed) {
+            throw new \moodle_exception('issuesfailed', 'tool_certificate', '', (object) ['failed' => $failed, 'issued' => $i]);
         }
         return $i;
     }

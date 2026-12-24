@@ -91,12 +91,25 @@ class template extends persistent {
     }
 
     /**
-     * Returns the context id.
+     * Returns the context of the template ({@see self::resolve_context()}).
      *
      * @return \context the context
      */
     public function get_context(): \context {
-        return \context::instance_by_id($this->get('contextid'));
+        return self::resolve_context((int) $this->get('contextid'));
+    }
+
+    /**
+     * The context a stored template context id names, or the system context when it is gone.
+     *
+     * A template of a deleted course could stay with the id of the course's context. Its certificates are still valid,
+     * so they are named and verified, and only who decides for the whole site manages them.
+     *
+     * @param int $contextid a stored context id, 0 for none
+     * @return \context
+     */
+    public static function resolve_context(int $contextid): \context {
+        return ($contextid ? \context::instance_by_id($contextid, IGNORE_MISSING) : null) ?: \context_system::instance();
     }
 
     /**

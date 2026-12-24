@@ -21,6 +21,11 @@ namespace tool_certificate\task;
 use tool_certificate_generator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use tool_certificate\scripted_file_system;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../fixtures/scripted_file_system.php');
 
 /**
  *  Test for regenerate certificates Ad-hoc task
@@ -119,5 +124,223 @@ final class regenerate_certificates_test extends \advanced_testcase {
             "Skipping issue $issue1->id: cannot issue certificate." . PHP_EOL,
             $out
         );
+    }
+
+    /**
+     * Queues a regeneration of every issue of a template, with messages, as the renew form does.
+     *
+     * @param \tool_certificate\template $template
+     */
+    private function queue_all(\tool_certificate\template $template): void {
+        regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], true);
+    }
+
+    /**
+     * Runs the queued task once, as cron does: a failure puts it back in the queue.
+     *
+     * @return string|null the failure's error code, null when the task ended well or none is queued
+     */
+    private function run_queued(): ?string {
+        $clock = \core\di::get(\core\clock::class);
+        $task = \core\task\manager::get_next_adhoc_task($clock->time() + YEARSECS, false, regenerate_certificates::class);
+        if (!$task) {
+            return null;
+        }
+        ob_start();
+        try {
+            $task->execute();
+            \core\task\manager::adhoc_task_complete($task);
+            return null;
+        } catch (\moodle_exception $e) {
+            \core\task\manager::adhoc_task_failed($task);
+            return $e->errorcode;
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /**
+     * The holder of a certificate who was deleted, and whose context core cleaned, stops nobody else's: the picture is
+     * left out.
+     */
+    public function test_a_deleted_holder_stops_nobody(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Picture']);
+        $page = $this->certgenerator->create_page($template);
+        $this->certgenerator->create_element($page->get_id(), 'userpicture', ['name' => 'Face', 'width' => 10, 'height' => 10]);
+        $template = \tool_certificate\template::instance($template->get_id());
+        $sink = $this->redirectMessages();
+        $users = [];
+        $issues = [];
+        for ($i = 0; $i < 3; $i++) {
+            $users[$i] = $this->getDataGenerator()->create_user();
+            $issues[$i] = $this->certgenerator->issue($template, $users[$i]);
+        }
+        delete_user($users[1]);
+        \context_helper::cleanup_instances();
+        $this->assertFalse(\context_user::instance($users[1]->id, IGNORE_MISSING));
+        $before = array_map(fn($issue) => $this->file_id((int) $issue->id), $issues);
+        $sink->clear();
+
+        $this->queue_all($template);
+        $this->assertNull($this->run_queued());
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        foreach ($issues as $i => $issue) {
+            $this->assertNotNull($this->file_id((int) $issue->id));
+            $this->assertNotSame($before[$i], $this->file_id((int) $issue->id));
+        }
+        // The deleted account gets no message, the others one each.
+        $this->assertEquals([$users[0]->id, $users[2]->id], array_column($sink->get_messages(), 'useridto'));
+    }
+
+    /**
+     * The id of an issue's stored PDF, which a regeneration replaces.
+     *
+     * @param int $issueid
+     * @return int|null
+     */
+    private function file_id(int $issueid): ?int {
+        $files = get_file_storage()
+            ->get_area_files(\context_system::instance()->id, 'tool_certificate', 'issues', $issueid, 'id', false);
+        return $files ? (int) reset($files)->get_id() : null;
+    }
+
+    /**
+     * An issue that fails does not stop the ones after it, and the next attempt takes that one alone: nobody gets a
+     * second message.
+     */
+    public function test_an_attempt_after_a_failure_repeats_nobody(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $users = [];
+        for ($i = 0; $i < 3; $i++) {
+            $users[$i] = $this->getDataGenerator()->create_user();
+            $this->certgenerator->issue($template, $users[$i]);
+        }
+        $sink->clear();
+        $this->queue_all($template);
+
+        // The second file cannot be stored.
+        scripted_file_system::install(
+            fn(int $call) => $call === 2 ? throw new \moodle_exception('storedfileproblem', 'error') : null
+        );
+        $this->assertSame('regenerationfailed', $this->run_queued());
+        $this->assertSame(3, scripted_file_system::$calls);
+        $this->assertEquals([$users[0]->id, $users[2]->id], array_column($sink->get_messages(), 'useridto'));
+        $sink->clear();
+
+        // Core kept the task for another attempt, which regenerates the one left.
+        $this->assertSame(1, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        scripted_file_system::install(fn() => null);
+        $this->assertNull($this->run_queued());
+        $this->assertSame(1, scripted_file_system::$calls);
+        $this->assertEquals([$users[1]->id], array_column($sink->get_messages(), 'useridto'));
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        scripted_file_system::uninstall();
+    }
+
+    /**
+     * A run that ends without a word (its container replaced) left its progress in the task's row, so the next one goes
+     * on after the last issue done.
+     */
+    public function test_an_interrupted_run_goes_on_where_it_stopped(): void {
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $users = [];
+        for ($i = 0; $i < 3; $i++) {
+            $users[$i] = $this->getDataGenerator()->create_user();
+            $this->certgenerator->issue($template, $users[$i]);
+        }
+        $sink->clear();
+        $this->queue_all($template);
+
+        // What the task's row holds while the third certificate is stored is all that a killed run leaves.
+        $left = null;
+        scripted_file_system::install(function (int $call) use (&$left): void {
+            global $DB;
+            if ($call === 3) {
+                $left = $DB->get_record('task_adhoc', ['component' => 'tool_certificate'], '*', MUST_EXIST);
+            }
+        });
+        $this->run_queued();
+        scripted_file_system::uninstall();
+        $this->assertCount(3, $sink->get_messages());
+        $sink->clear();
+
+        $next = \core\task\manager::adhoc_task_from_record($left);
+        ob_start();
+        $next->execute();
+        ob_end_clean();
+        $this->assertEquals([$users[2]->id], array_column($sink->get_messages(), 'useridto'));
+    }
+
+    /**
+     * When certificate after certificate fails, the run ends and says so, and the next attempt goes on: a site-wide
+     * failure is not taken for a finished task.
+     */
+    public function test_a_failing_site_ends_the_run(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $user = $this->getDataGenerator()->create_user();
+        $limit = 100;
+        for ($i = 0; $i < $limit + 2; $i++) {
+            $DB->insert_record('tool_certificate_issues', (object) ['userid' => $user->id, 'templateid' => $template->get_id(),
+                'code' => "CODE{$i}", 'timecreated' => 1, 'component' => 'tool_certificate', 'data' => '{}']);
+        }
+        regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], false);
+
+        scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
+        $this->assertSame('regenerationfailed', $this->run_queued());
+        $this->assertSame($limit, scripted_file_system::$calls);
+
+        // The file store works again: the failed ones and the two never reached.
+        scripted_file_system::install(fn() => null);
+        $this->assertNull($this->run_queued());
+        $this->assertSame($limit + 2, scripted_file_system::$calls);
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        scripted_file_system::uninstall();
+    }
+
+    /**
+     * A certificate revoked while the run goes on is skipped, and is no failure.
+     */
+    public function test_a_certificate_revoked_during_the_run_is_skipped(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $users = [];
+        $issues = [];
+        for ($i = 0; $i < 3; $i++) {
+            $users[$i] = $this->getDataGenerator()->create_user();
+            $issues[$i] = $this->certgenerator->issue($template, $users[$i]);
+        }
+        $sink->clear();
+        $this->queue_all($template);
+
+        // While the first is stored, the second is revoked; while the third is stored, itself.
+        scripted_file_system::install(fn(int $call) => $template->revoke_issue($issues[$call === 1 ? 1 : 2]->id));
+        $this->assertNull($this->run_queued());
+        scripted_file_system::uninstall();
+
+        $this->assertEquals([$users[0]->id], array_column($sink->get_messages(), 'useridto'));
+        $this->assertNotNull($this->file_id((int) $issues[0]->id));
+        $this->assertNull($this->file_id((int) $issues[1]->id));
+        $this->assertNull($this->file_id((int) $issues[2]->id));
+        $this->assertSame(1, $DB->count_records('tool_certificate_issues'));
     }
 }

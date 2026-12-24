@@ -239,4 +239,40 @@ final class my_certificates_table_test extends \advanced_testcase {
 
         return $matches[2];
     }
+
+    /**
+     * A certificate stored without an expiry, as a certification without an end date issues it, is shared as one that
+     * never expires; the name is the one the page shows, not its multilang markup. The app's link is the same.
+     */
+    public function test_the_shared_link_of_a_certificate_that_never_expires(): void {
+        global $DB;
+        filter_set_global_state('multilang', TEXTFILTER_ON);
+        filter_set_applies_to_strings('multilang', true);
+        \filter_manager::reset_caches();
+        set_config('show_shareonlinkedin', my_certificates_table::SHOW_LINK_TO_VERIFICATION_PAGE, 'tool_certificate');
+        $certgenerator = self::getDataGenerator()->get_plugin_generator('tool_certificate');
+        $name = '<span lang="en" class="multilang">Tom & Ann</span><span lang="pt_br" class="multilang">Outro</span>';
+        $template = $certgenerator->create_template((object) ['name' => 'X']);
+        $DB->set_field('tool_certificate_templates', 'name', $name, ['id' => $template->get_id()]);
+        $user = self::getDataGenerator()->create_user();
+        $this->redirectMessages();
+        $template->issue_certificate($user->id, null);
+        $template->issue_certificate($user->id, 1893456000);
+        $this->setUser($user);
+
+        $table = new my_certificates_table($user->id);
+        $issues = array_values(certificate::get_issues_for_user($user->id, 0, 0, 'id ASC'));
+        $this->assertNull($issues[0]->expires);
+        $app = array_column(output\mobile::mobile_my_certificates_data((int) $user->id)['certificates'], 'shareurl', 'id');
+        foreach ($issues as $i => $issue) {
+            $web = $this->get_href_value_from_anchor_tag($table->col_linkedin($issue));
+            foreach ([html_entity_decode($web), $app[$issue->id]] as $url) {
+                parse_str(parse_url($url, PHP_URL_QUERY), $params);
+                $this->assertSame('Tom & Ann', $params['name']);
+                // Control: the second one expires, and says when.
+                $this->assertSame($i === 1, isset($params['expirationYear']), $url);
+                $this->assertSame($i === 1, isset($params['expirationMonth']), $url);
+            }
+        }
+    }
 }

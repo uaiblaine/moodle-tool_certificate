@@ -35,13 +35,12 @@ class tool_certificate_observer {
     /**
      * Course deleted observer
      *
-     * @param \core\event\course_content_deleted $event
+     * Never on course_content_deleted: a restore or an import that empties a course first raises it too, and that course's
+     * certificates stay valid.
+     *
+     * @param \core\event\course_deleted $event
      */
-    public static function on_course_content_deleted(\core\event\course_content_deleted $event): void {
-        global $DB;
-
-        foreach ($DB->get_records('tool_certificate_issues', ['courseid' => $event->courseid]) as $issue) {
-            \tool_certificate\template::delete_issue($issue);
-        }
+    public static function on_course_deleted(\core\event\course_deleted $event): void {
+        \tool_certificate\template::delete_course_issues((int) $event->objectid);
     }
 }

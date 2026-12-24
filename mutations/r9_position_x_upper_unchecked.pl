@@ -1,1 +1,1 @@
-s/ \|\| \$params\['posx'\] > \$record->width//;
+s/ \|\| \$params\['posx'\] > \$record->width \+ \$offset//;

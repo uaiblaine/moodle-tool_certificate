@@ -33,7 +33,9 @@ There are a lot of similarities but there are also significant structural differ
 - Allows issuing certificates manually and not linked to any courses
 - Provides API to issue certificates from other plugins with customisable dynamic fields
 - Generated PDFs are stored and contain information as it was at the moment when the certificate
-  was issued; certificate is still available even if user data is changed, course is deleted, etc.
+  was issued; certificate is still available even if user data is changed, the course is reset or
+  its contents are deleted by a restore, etc. Deleting the course itself deletes the certificates
+  issued in it, with their PDFs and their verification; certificates issued outside a course stay
 - Has some improvements to the UX
 - It is not a course activity plugin but an admin tool plugin (see also mod_coursecertificate)
 
@@ -136,3 +138,10 @@ Security notes
   two pages per IP at the reverse proxy or the WAF: codes keep their historical format, which is no secret on its own.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
   before any is read.
+- **Separate groups.** In a course with separate groups, a teacher who does not access all groups (`moodle/site:accessallgroups`)
+  views, regenerates and revokes only the certificates of the members of their own groups. The course certificate
+  activity's own group mode decides for the certificates it issued. Verifying a code asks no group.
+- **Personal data.** `tool_certificate_issues` keeps, for each certificate, its holder, template, course, code, dates, the
+  component that issued it, whether the holder was notified and whether it was archived, and in `data` the holder's full
+  name as printed and what the issuing plugin stored. They stay until the certificate is revoked, its template or
+  its course is deleted, or a privacy request erases them.

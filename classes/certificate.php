@@ -330,7 +330,19 @@ class certificate {
     }
 
     /**
+     * The condition a "Log in as" made from inside a course puts on a user's certificates: those of that course alone.
+     *
+     * @return array [string $sql, array $params] an " AND ..." on the issues table `ci`, empty for any other session
+     */
+    private static function get_loginas_subquery(): array {
+        $courseid = permission::get_loginas_courseid();
+        return $courseid ? [' AND ci.courseid = :loginascourseid', ['loginascourseid' => $courseid]] : ['', []];
+    }
+
+    /**
      * Get number of certificates for a user.
+     *
+     * In a session made by "Log in as" from inside a course, only the certificates of that course count.
      *
      * @param int $userid
      * @return int
@@ -341,11 +353,13 @@ class certificate {
         $sql = "SELECT COUNT(*)
                   FROM {tool_certificate_templates} t
             INNER JOIN {tool_certificate_issues} ci
-                    ON t.id = ci.templateid";
+                    ON t.id = ci.templateid
+                 WHERE 1 = 1";
 
-        $params = [];
+        [$loginassql, $params] = self::get_loginas_subquery();
+        $sql .= $loginassql;
         if ($userid > 0) {
-            $sql .= " WHERE ci.userid = :userid";
+            $sql .= " AND ci.userid = :userid";
             $params['userid'] = $userid;
         }
         return $DB->count_records_sql($sql, $params);
@@ -353,6 +367,8 @@ class certificate {
 
     /**
      * Get the certificates issues for the given userid.
+     *
+     * In a session made by "Log in as" from inside a course, only the certificates of that course.
      *
      * @param int $userid
      * @param int $limitfrom
@@ -364,6 +380,7 @@ class certificate {
         global $DB;
 
         $sort = self::validate_sort((string) $sort);
+        [$loginassql, $params] = self::get_loginas_subquery();
 
         $sql = "SELECT ci.id, ci.expires, ci.code, ci.timecreated, ci.userid,
                        t.id as templateid, t.contextid, t.name, c.fullname as coursename
@@ -372,9 +389,9 @@ class certificate {
                     ON t.id = ci.templateid
              LEFT JOIN {course} c
                     ON ci.courseid = c.id
-                 WHERE ci.userid = :userid
+                 WHERE ci.userid = :userid {$loginassql}
               ORDER BY {$sort}";
-            return $DB->get_records_sql($sql, ['userid' => $userid], $limitfrom, $limitnum);
+            return $DB->get_records_sql($sql, ['userid' => $userid] + $params, $limitfrom, $limitnum);
     }
 
     /**

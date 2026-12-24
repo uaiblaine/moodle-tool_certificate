@@ -26,6 +26,7 @@ namespace tool_certificate\customfield;
 
 use core_customfield\field_controller;
 use core_customfield\handler;
+use tool_certificate\persistent\template;
 
 /**
  * Class issue_handler
@@ -80,9 +81,10 @@ class issue_handler extends handler {
     public function get_instance_context(int $instanceid = 0): \context {
         global $DB;
         if ($instanceid > 0) {
-            // If issue has courseid then return course context.
-            if ($courseid = $DB->get_field('tool_certificate_issues', 'courseid', ['id' => $instanceid], IGNORE_MISSING)) {
-                return \context_course::instance($courseid);
+            // If issue has courseid then return course context, while the course exists.
+            $courseid = $DB->get_field('tool_certificate_issues', 'courseid', ['id' => $instanceid], IGNORE_MISSING);
+            if ($courseid && ($coursecontext = \context_course::instance($courseid, IGNORE_MISSING))) {
+                return $coursecontext;
             }
             // Return the issue template context.
             $sql = 'SELECT ct.contextid
@@ -91,10 +93,53 @@ class issue_handler extends handler {
                     ON ct.id = ci.templateid
                     WHERE ci.id = :instanceid';
             if ($templatecontext = $DB->get_field_sql($sql, ['instanceid' => $instanceid], IGNORE_MISSING)) {
-                return \context::instance_by_id($templatecontext);
+                return template::resolve_context((int) $templatecontext);
             }
         }
         return \context_system::instance();
+    }
+
+    /**
+     * Moves the values stored with a template's issues to the template's new context.
+     *
+     * Core sets a value's context once, when it is created, and reads the value there: left in a category that is then
+     * deleted, it could no longer be printed or exported. An issue made in a course keeps its values in the course.
+     *
+     * @param int $templateid the template
+     * @param \context $newcontext the context the template is in now
+     */
+    public function move_values_to_context(int $templateid, \context $newcontext): void {
+        global $DB;
+        $fieldids = array_map(fn(field_controller $field) => (int) $field->get('id'), $this->get_fields());
+        if (!$fieldids) {
+            return;
+        }
+        [$fieldsql, $params] = $DB->get_in_or_equal(array_values($fieldids), SQL_PARAMS_NAMED, 'field');
+        $where = "contextid <> :contextid AND fieldid {$fieldsql} AND instanceid IN (
+                      SELECT ci.id
+                        FROM {tool_certificate_issues} ci
+                       WHERE ci.templateid = :templateid AND (ci.courseid IS NULL OR ci.courseid = 0))";
+        $params += ['contextid' => (int) $newcontext->id, 'templateid' => $templateid];
+
+        // The files of a text area are stored in the value's context too.
+        $values = $DB->get_recordset_select(
+            'customfield_data',
+            "{$where} AND fieldid IN (SELECT f.id FROM {customfield_field} f WHERE f.type = :textarea)",
+            $params + ['textarea' => 'textarea'],
+            'id',
+            'id, contextid'
+        );
+        foreach ($values as $value) {
+            get_file_storage()->move_area_files_to_new_context(
+                (int) $value->contextid,
+                (int) $newcontext->id,
+                'customfield_textarea',
+                'value',
+                (int) $value->id
+            );
+        }
+        $values->close();
+        $DB->set_field_select('customfield_data', 'contextid', (int) $newcontext->id, $where, $params);
     }
 
     /**

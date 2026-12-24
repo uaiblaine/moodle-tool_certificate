@@ -223,10 +223,8 @@ class details extends dynamic_form {
             $this->template = template::create($data);
             $this->template->new_page()->save($data);
         } else {
-            if ($data->contextid !== (int) $this->template->get_context()->id) {
-                // Move template files to the new context if the context has changed.
-                $this->template->move_files_to_new_context($data->contextid);
-            }
+            // Move the template's files and stored values to the new context if the context has changed.
+            $this->template->move_to_context($target);
             $this->template->save($data);
         }
         $url = new \moodle_url('/admin/tool/certificate/template.php', ['id' => $this->template->get_id()]);
