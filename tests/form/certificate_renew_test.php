@@ -22,8 +22,13 @@ use context_course;
 use core_form\external\dynamic_form as dynamic_form_service;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use tool_certificate\scripted_file_system;
 use tool_certificate\task\regenerate_certificates;
 use tool_certificate\template;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../fixtures/scripted_file_system.php');
 
 /**
  * Which issues the renew form regenerates, entered through core's dynamic form service.
@@ -77,6 +82,14 @@ final class certificate_renew_test extends \advanced_testcase {
         );
         $sitetemplate = $this->certgenerator->create_template((object) ['name' => 'Site template']);
         $this->foreignissue = $this->certgenerator->issue($sitetemplate, self::getDataGenerator()->create_user());
+    }
+
+    /**
+     * The site's file system comes back, whatever a test did to it.
+     */
+    protected function tearDown(): void {
+        scripted_file_system::uninstall();
+        parent::tearDown();
     }
 
     /**
@@ -196,6 +209,60 @@ final class certificate_renew_test extends \advanced_testcase {
         $this->assertSame($foreignfile, $this->file_id($this->foreignissue));
         // Control: the teacher's own issue in the same run.
         $this->assertNotSame($ownfile, $this->file_id($this->ownissue));
+    }
+
+    /**
+     * What the form regenerates while an earlier selection waits for its retry, by a selection or by the action of one
+     * row, is not written to again by that retry; the row's action without a message leaves the message to it.
+     */
+    public function test_what_the_form_did_meanwhile_is_not_written_to_again(): void {
+        global $DB;
+        $this->preventResetByRollback();
+        $this->setUser($this->teacher);
+        $sink = $this->redirectMessages();
+        $issues = [$this->ownissue];
+        for ($i = 0; $i < 2; $i++) {
+            $learner = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+            $courseid = (int) $this->course->id;
+            $issues[] = $this->certgenerator->issue($this->owntemplate, $learner, null, [], 'tool_certificate', $courseid);
+        }
+        $issueids = implode(',', array_column($issues, 'id'));
+        $selection = ['actiontype' => 'regenerateselectedusers', 'issueids' => $issueids, 'sendnotification' => 1];
+        $this->assertTrue($this->submit($selection)['submitted']);
+        $sink->clear();
+
+        // The first run stores nothing.
+        scripted_file_system::install(fn() => throw new \moodle_exception('storedfileproblem', 'error'));
+        $time = \core\di::get(\core\clock::class)->time();
+        $task = \core\task\manager::get_next_adhoc_task($time, false, regenerate_certificates::class);
+        ob_start();
+        try {
+            $task->execute();
+            $this->fail('The run did not fail');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('regenerationfailed', $e->errorcode);
+            \core\task\manager::adhoc_task_failed($task);
+        } finally {
+            ob_end_clean();
+            scripted_file_system::uninstall();
+        }
+        $this->assertSame(0, $sink->count());
+
+        // The form's request starts after the one that queued the run.
+        $_SERVER['REQUEST_TIME'] = time();
+        $single = ['actiontype' => 'regeneratesingleuser'];
+        $this->assertTrue($this->submit($single + ['issueids' => $issues[0]->id, 'sendnotification' => 1])['submitted']);
+        $this->assertTrue($this->submit($single + ['issueids' => $issues[1]->id])['submitted']);
+        $this->assertEquals([$issues[0]->userid], array_column($sink->get_messages(), 'useridto'));
+
+        $retry = \core\task\manager::get_next_adhoc_task($time + YEARSECS, false, regenerate_certificates::class);
+        $this->assertEquals($task->get_id(), $retry->get_id());
+        ob_start();
+        $retry->execute();
+        ob_end_clean();
+        \core\task\manager::adhoc_task_complete($retry);
+        $this->assertEqualsCanonicalizing(array_column($issues, 'userid'), array_column($sink->get_messages(), 'useridto'));
+        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $task->get_id()]));
     }
 
     /**

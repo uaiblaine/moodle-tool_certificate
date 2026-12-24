@@ -2,6 +2,18 @@
 
 ## Unreleased
 ### Security
+- In a course with separate groups, a teacher who does not access all groups views, regenerates and revokes only the
+  certificates of learners in their own groups, by id, by code and in the issues report of a course's template: the rule
+  of the issue form and of the course certificate activity's report. The certificate of an activity follows that
+  activity's group mode and grouping, any other the course's. The certificate of a learner who left the group is left to
+  who accesses all groups; a regeneration the teacher queued skips it
+- A session made by "Log in as" from inside a course reads the user's certificates of that course only: "My
+  certificates", its download, the Moodle App page and the certificate itself
+- A certificate revoked, or erased by a privacy request, while it is being drawn leaves no PDF behind and is not sent to
+  its former holder; the upgrade removes the files such cases left
+- The privacy metadata declares every column of the issued certificates, and the export carries the data stored with each
+  one (the name printed and what the issuing plugin kept) under a new key, `storeddata`, with its course, component,
+  notified and archived marks. `data` stays the custom field values
 - The issue lists of a template and of a course may be sorted by a user's name fields and the identity fields the
   viewer may see there, and by no other user field: the email the lists select for the avatar is not a sort key when
   the viewer may not see it, since the order would tell it
@@ -127,6 +139,44 @@
 - The pages of a template pass the escaped name to the page heading on purpose. This was not exploitable: core cleans
   a heading set without formatting, so the plain name printed the same
 ### Fixed
+- Restoring or importing into a course after deleting its contents no longer deletes the certificates issued in it: they
+  are deleted when the course itself is
+- The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
+  run continues where it stopped, so it writes to nobody twice. The ones that failed are tried again, alone, by the
+  next attempts of the task; a run ends after 100 new failures. Requests that wait in the queue together, whoever made
+  them and in whatever order they run, write once to each holder, and so does the action of one certificate meanwhile:
+  each certificate records the regeneration that drew its PDF and the one the last message was about. A request passes
+  over a certificate regenerated since it was made, unless it sends messages and nobody wrote to the holder since: it
+  draws that PDF again and sends it. No regeneration draws over the PDF of a process that started after its own, whose
+  settings may be newer: it sends that one. A request made while another runs does all of that run's certificates
+  again, with a message to their holders, and is taken by a cron process that starts after it: a site setting
+  corrected before a regeneration is asked for is in the PDF, and an older request still running does not bring the
+  old one back. A certificate issued after the request is no part of it. A certificate whose new PDF cannot be stored
+  keeps the old one, and one whose PDF is missing is regenerated as any other: the name on the verification page
+  follows the PDF, and the event is logged. The user picture element prints nothing for a deleted user whose context
+  core removed, and a deleted user gets no message
+- WebP images are printed again, as PNG, which keeps their transparency, where PHP's GD library reads WebP. The image and
+  digital signature elements and the shared images form refuse a new image a certificate cannot print (a compressed SVG,
+  an SVG with a document type, a WebP without that support) instead of leaving it out of the PDF; one stored before stays
+- A template that lived in a course moves to the system context when the course is deleted, alone or with its category,
+  offered to no other course, and one whose context is already gone (moved there by the upgrade) no longer ends the
+  verification page, "My certificates", the app page and custom reports in an error
+- Issuing by hand: a user who holds a valid certificate of the template is neither offered nor accepted when they also
+  hold an expired one, and two submissions at the same time issue one certificate. A certificate that fails does not stop
+  the ones after it, and the form says how many failed
+- "Share on LinkedIn" sends no expiry for a certificate stored without one (it sent the current month), and sends the
+  template's name as the page shows it, on the web and in the app
+- The message about an issued or regenerated certificate is written in its recipient's language, not in that of who
+  issued it, also when "Issue certificates in user language" is off and the PDF is in the site's
+- Two requests that store the same certificate at once no longer end in an error that lost the message
+- The template editor saves a centred or right-aligned element dragged partly past the page's right edge, as it does past
+  the other edges, and puts an element back where it is stored when a move is refused
+- Deleting a template deletes its certificates first, 500 at a time, so a deletion a time limit interrupts leaves a
+  template that still prints and can be deleted again. A regeneration never replaces a stored PDF with an empty one
+- The custom field values stored with a certificate issued outside a course follow its template to another category, so
+  the certificate is still printed and exported once the old category is deleted; the upgrade moves the ones left behind.
+  The values courses and other components keep in a category of shared custom fields (Moodle 5.1) stay where they are
+- README: deleting a course deletes the certificates issued in it, as the plugin has always done; it said they stay
 - The privacy export keeps two issues of one template apart, each in a folder named after its code; the second
   overwrote the first
 - The template search reads `%` and `_` as text, not as wildcards

@@ -138,7 +138,7 @@ class element_helper {
      * TCPDF's SVG reader ({@see \TCPDF::ImageSVG()}) loads an `<image>` from its link with the server's own access.
      * Elements are read as TCPDF reads them ({@see \TCPDF::startSVGElementHandler()}): by the written name without
      * its prefixes, bound or not (`x:image` is an image to TCPDF, a `x:image` element to the DOM), compared here in
-     * any case. Only a PNG, JPEG or GIF written into the file as a base64 `data:` link is kept, judged by what it
+     * any case. Only a PNG, JPEG, GIF or WebP written into the file as a base64 `data:` link is kept, judged by what it
      * decodes to, as TCPDF judges the type of what it draws (an SVG would be read as an SVG in its turn). An image
      * that is not well-formed XML is not drawn at all, nor one with a document type: TCPDF's parser expands the
      * entities it declares, which this reading would not have judged.
@@ -166,9 +166,13 @@ class element_helper {
             $embedded = false;
             foreach ($element->attributes as $attribute) {
                 if (str_ends_with(strtolower($attribute->nodeName), 'href')) {
-                    $embedded = self::svg_embeds_a_bitmap($attribute->value);
+                    $bitmap = self::svg_embedded_bitmap($attribute->value);
+                    $embedded = $bitmap !== null;
                     if (!$embedded) {
                         break;
+                    }
+                    if ($bitmap !== $attribute->value) {
+                        $attribute->value = $bitmap;
                     }
                 }
             }
@@ -181,20 +185,99 @@ class element_helper {
     }
 
     /**
-     * Whether an SVG image link is one TCPDF draws from the link itself, and draws as a PNG, JPEG or GIF.
+     * The link of an SVG image TCPDF draws from the link itself, and draws as a PNG, JPEG or GIF.
      *
      * TCPDF takes a link matching its own `data:` pattern as written data, which it decodes and types by content
      * ({@see \TCPDF::Image()}); any other link is a path or a URL it reads.
      *
      * @param string $link the link, as the attribute holds it
+     * @return string|null the link, with a WebP written again as a PNG; null when TCPDF would not draw it from the link
+     */
+    private static function svg_embedded_bitmap(string $link): ?string {
+        if (!preg_match('/^data:image\/[^;]+;base64,/', $link, $prefix)) {
+            return null;
+        }
+        $content = (string) base64_decode(substr($link, strlen($prefix[0])));
+        $bitmap = self::printable_bitmap($content);
+        if ($bitmap === null || $bitmap === $content) {
+            return $bitmap === null ? null : $link;
+        }
+        return 'data:image/png;base64,' . base64_encode($bitmap);
+    }
+
+    /**
+     * The bytes of a bitmap as the PDF draws them, judged by the content.
+     *
+     * A WebP is written again as a PNG, which keeps its transparency (TCPDF would make it a JPEG), where PHP's GD reads
+     * WebP; TCPDF throws on one it cannot read.
+     *
+     * @param string $content the image's bytes
+     * @return string|null a PNG, JPEG or GIF; null for anything else
+     */
+    private static function printable_bitmap(string $content): ?string {
+        $size = @getimagesizefromstring($content);
+        if ($size !== false && in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF], true)) {
+            return $content;
+        }
+        if ($size === false || $size[2] !== IMAGETYPE_WEBP || !function_exists('imagecreatefromwebp')) {
+            return null;
+        }
+        $image = @imagecreatefromstring($content);
+        if (!$image) {
+            return null;
+        }
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        ob_start();
+        imagepng($image);
+        return (string) ob_get_clean() ?: null;
+    }
+
+    /**
+     * The names of the images of a draft area that a certificate cannot print, although the file manager's types admit
+     * them: a compressed SVG, an SVG with a document type, a WebP where PHP does not read it.
+     *
+     * An image already stored where the draft is saved is left out, so a form that changes something else can be saved.
+     *
+     * @param int $draftitemid the draft area
+     * @param int $contextid the context of the area the draft is saved to
+     * @param string $filearea that file area, of this plugin
+     * @param int|null $itemid that area's item id, null when there is none yet
+     * @return string[]
+     */
+    public static function get_unprintable_draft_images(
+        int $draftitemid,
+        int $contextid,
+        string $filearea,
+        ?int $itemid
+    ): array {
+        global $USER;
+        $fs = get_file_storage();
+        $stored = [];
+        if ($itemid !== null) {
+            foreach ($fs->get_area_files($contextid, 'tool_certificate', $filearea, $itemid, 'id', false) as $file) {
+                $stored[$file->get_contenthash()] = true;
+            }
+        }
+        $names = [];
+        $drafts = $fs->get_area_files(\context_user::instance($USER->id)->id, 'user', 'draft', $draftitemid, 'filename', false);
+        foreach ($drafts as $file) {
+            if (!isset($stored[$file->get_contenthash()]) && !self::is_printable_image($file)) {
+                $names[] = $file->get_filename();
+            }
+        }
+        return $names;
+    }
+
+    /**
+     * Whether {@see self::render_image()} draws a stored image.
+     *
+     * @param \stored_file $file
      * @return bool
      */
-    private static function svg_embeds_a_bitmap(string $link): bool {
-        if (!preg_match('/^data:image\/[^;]+;base64,/', $link, $prefix)) {
-            return false;
-        }
-        $size = @getimagesizefromstring((string) base64_decode(substr($link, strlen($prefix[0]))));
-        return $size !== false && in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF], true);
+    public static function is_printable_image(\stored_file $file): bool {
+        $content = $file->get_content();
+        return self::printable_bitmap($content) !== null || self::svg_without_fetches($content) !== null;
     }
 
     /**
@@ -774,10 +857,10 @@ class element_helper {
         // the content, so a name cannot choose the branch (an SVG named `.png` would reach TCPDF's SVG reader, which
         // may fetch what the SVG names).
         $content = $file->get_content();
-        $size = @getimagesizefromstring($content);
-        if ($size !== false && in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF], true)) {
+        $bitmap = self::printable_bitmap($content);
+        if ($bitmap !== null) {
             // To pass an image as a data string, the PDF library requires the string to be prefixed with '@'.
-            $pdf->Image('@' . $content, $element->get_posx(), $element->get_posy(), $width, $height);
+            $pdf->Image('@' . $bitmap, $element->get_posx(), $element->get_posy(), $width, $height);
             return;
         }
         // Anything else is read as an SVG, or not drawn: what is not well-formed XML gives null.

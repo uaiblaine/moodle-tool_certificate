@@ -88,4 +88,36 @@ final class update_element_position_test extends \advanced_testcase {
         $this->assertFalse($answer['data']);
         $this->assertSame([0, 0], $position());
     }
+
+    /**
+     * The position sent is the reference point's: an element aligned right or centred, whose left side the editor lets
+     * reach the page's right edge, is saved there, and refused further.
+     */
+    public function test_an_aligned_element_may_reach_the_right_edge(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = self::getDataGenerator()->get_plugin_generator('tool_certificate');
+        $template = $generator->create_template((object) ['name' => 'Layout']);
+        $page = $generator->create_page($template, ['width' => 297, 'height' => 210]);
+        $posx = fn(int $id): int => (int) $DB->get_field('tool_certificate_elements', 'posx', ['id' => $id]);
+        // The reference point, the width of the box, a position on the page's edge, and the first one beyond.
+        $cases = [
+            'aligned right' => [2, 50, 320, 595],
+            'aligned right, no box' => [2, 0, 594, 595],
+            'centred' => [1, 50, 322, 446],
+            'aligned right, wider than the page' => [2, 400, 697, 698],
+            'aligned left' => [0, 50, 297, 298],
+        ];
+        foreach ($cases as $case => [$refpoint, $width, $accepted, $refused]) {
+            $id = $generator->create_element($page->get_id(), 'text', ['name' => 'Text', 'text' => 'Hello', 'posx' => 5,
+                'posy' => 6, 'refpoint' => $refpoint, 'width' => $width])->get_id();
+            $answer = $this->call(['id' => $id, 'posx' => $refused, 'posy' => 10]);
+            $this->assertTrue($answer['error'], $case);
+            $this->assertSame('invalidparameter', $answer['exception']->errorcode, $case);
+            $this->assertSame(5, $posx($id), $case);
+            $this->assertFalse($this->call(['id' => $id, 'posx' => $accepted, 'posy' => 10])['error'], $case);
+            $this->assertSame($accepted, $posx($id), $case);
+        }
+    }
 }

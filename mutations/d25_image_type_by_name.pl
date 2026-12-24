@@ -1,1 +1,5 @@
-s/\$size !== false && in_array\(\$size\[2\], \[IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF\], true\)\) \{/\$file->get_mimetype() !== 'image\/svg+xml') {/;
+s/        \$bitmap = self::printable_bitmap\(\$content\);
+        if \(\$bitmap !== null\) \{
+            \/\/ To pass/        \$bitmap = \$content;
+        if (\$file->get_mimetype() !== 'image\/svg+xml') {
+            \/\/ To pass/;

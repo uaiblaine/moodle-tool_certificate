@@ -121,4 +121,50 @@ final class observer_test extends advanced_testcase {
         $this->assertEquals(1, $DB->count_records('customfield_data', ['fieldid' => $fieldid, 'instanceid' => $kept]));
         $this->assertEquals(1, $files($kept));
     }
+
+    /**
+     * Emptying a course that goes on, as a restore or an import that deletes its contents first does, keeps its
+     * certificates, their values, their PDFs and their verification.
+     */
+    public function test_emptying_a_course_keeps_its_certificates(): void {
+        global $DB;
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $handler = \tool_certificate\customfield\issue_handler::create();
+        $handler->ensure_field_exists('coursefullname', 'text', 'Course', true);
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $fieldid = (int) $handler->find_field_by_shortname('coursefullname')->get('id');
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course);
+        $template = $this->get_generator()->create_template((object) ['name' => 'Template 01']);
+        $issueid = $template->issue_certificate($user->id, null, ['coursefullname' => 'One'], 'mod_myawesomecert', $course->id);
+        $code = $DB->get_field('tool_certificate_issues', 'code', ['id' => $issueid]);
+        $before = $DB->get_record('tool_certificate_issues', ['id' => $issueid]);
+        $files = fn(): int => count(get_file_storage()->get_area_files(
+            \context_system::instance()->id,
+            'tool_certificate',
+            'issues',
+            $issueid,
+            '',
+            false
+        ));
+
+        $sink = $this->redirectEvents();
+        remove_course_contents($course->id, false);
+        $emptied = array_filter($sink->get_events(), fn($event) => $event instanceof \core\event\course_content_deleted);
+        $sink->close();
+        $this->assertCount(1, $emptied);
+
+        // The event observers do not run while events are redirected: empty it again, with them.
+        remove_course_contents($course->id, false);
+        $this->assertEquals($before, $DB->get_record('tool_certificate_issues', ['id' => $issueid]));
+        $this->assertSame(1, $files());
+        $this->assertEquals(1, $DB->count_records('customfield_data', ['fieldid' => $fieldid, 'instanceid' => $issueid]));
+        $this->assertTrue(\tool_certificate\certificate::verify($code)->success);
+
+        // Control: the course deleted, its certificates go.
+        delete_course($course->id, false);
+        $this->assertFalse($DB->record_exists('tool_certificate_issues', ['id' => $issueid]));
+        $this->assertSame(0, $files());
+        $this->assertFalse(\tool_certificate\certificate::verify($code)->success);
+    }
 }

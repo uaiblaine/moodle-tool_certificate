@@ -497,4 +497,39 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->export_context_data_for_user($user->id, \context_system::instance(), 'tool_certificate');
         $this->assertTrue(writer::with_context($context)->has_any_data());
     }
+
+    /**
+     * Every column of the issues table is declared, and the export carries what the row keeps about the person: the name
+     * printed and what the issuing plugin stored, the course, the component, and the two marks.
+     */
+    public function test_the_whole_issue_is_declared_and_exported(): void {
+        global $DB;
+        $items = provider::get_metadata(new collection('tool_certificate'))->get_collection();
+        $fields = reset($items)->get_privacy_fields();
+        $columns = array_keys($DB->get_columns('tool_certificate_issues'));
+        $this->assertEqualsCanonicalizing(array_diff($columns, ['id']), array_keys($fields));
+
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Anatomy']);
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ana', 'lastname' => 'Lima']);
+        $template = $this->certgenerator->create_template((object) ['name' => 'Diploma']);
+        $stored = ['certificationname' => 'Nursing', 'certificationassignmentid' => 42];
+        $issue = $this->certgenerator->issue($template, $user, null, $stored, 'tool_other', (int) $course->id);
+        $DB->set_field('tool_certificate_issues', 'archived', 1, ['id' => $issue->id]);
+        $DB->set_field('tool_certificate_issues', 'emailed', 0, ['id' => $issue->id]);
+        // The name printed is the one stored, not the account's of today.
+        $DB->set_field('user', 'lastname', 'Souza', ['id' => $user->id]);
+
+        $this->export_context_data_for_user($user->id, \context_system::instance(), 'tool_certificate');
+        $data = writer::with_context(\context_user::instance($user->id))
+            ->get_data([get_string('certificates', 'tool_certificate'), 'Diploma', $issue->code]);
+        $this->assertSame('Ana Lima', $data->storeddata->userfullname);
+        $this->assertSame('Nursing', $data->storeddata->certificationname);
+        $this->assertSame(42, $data->storeddata->certificationassignmentid);
+        $this->assertSame('Anatomy', $data->course);
+        $this->assertSame('tool_other', $data->component);
+        $this->assertSame(get_string('yes'), $data->archived);
+        $this->assertSame(get_string('no'), $data->emailed);
+        // The custom field values keep their own key.
+        $this->assertNull($data->data);
+    }
 }

@@ -236,4 +236,33 @@ final class potential_users_selector_test extends \advanced_testcase {
         $this->setAdminUser();
         $this->assertFalse($this->call($template->get_id())['error']);
     }
+
+    /**
+     * A user who holds a valid certificate is not offered, whatever expired ones they hold besides; one whose every
+     * certificate expired is offered once.
+     */
+    public function test_only_users_without_a_valid_certificate_are_offered(): void {
+        $template = $this->certgenerator->create_template((object) ['name' => 'Renewed']);
+        $other = $this->certgenerator->create_template((object) ['name' => 'Other']);
+        $renewed = self::getDataGenerator()->create_user();
+        $endless = self::getDataGenerator()->create_user();
+        $expired = self::getDataGenerator()->create_user();
+        $elsewhere = self::getDataGenerator()->create_user();
+        $past = time() - DAYSECS;
+        $held = [[$renewed, $past], [$renewed, time() + YEARSECS], [$endless, $past], [$endless, 0], [$expired, $past],
+            [$expired, $past - DAYSECS]];
+        foreach ($held as [$user, $expires]) {
+            $this->certgenerator->issue($template, $user, $expires);
+        }
+        $this->certgenerator->issue($other, $elsewhere);
+
+        $this->setAdminUser();
+        $ids = $this->ids($this->call($template->get_id()));
+        $this->assertDebuggingNotCalled();
+        $this->assertNotContains((int) $renewed->id, $ids);
+        $this->assertNotContains((int) $endless->id, $ids);
+        // Controls: the expired holder once, and the holder of another template's certificate.
+        $this->assertCount(1, array_keys($ids, (int) $expired->id, true));
+        $this->assertContains((int) $elsewhere->id, $ids);
+    }
 }

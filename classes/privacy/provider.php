@@ -61,6 +61,11 @@ class provider implements
                 'code' => 'privacy:metadata:tool_certificate_issues:code',
                 'expires' => 'privacy:metadata:tool_certificate_issues:expires',
                 'timecreated' => 'privacy:metadata:tool_certificate_issues:timecreated',
+                'data' => 'privacy:metadata:tool_certificate_issues:data',
+                'component' => 'privacy:metadata:tool_certificate_issues:component',
+                'courseid' => 'privacy:metadata:tool_certificate_issues:courseid',
+                'emailed' => 'privacy:metadata:tool_certificate_issues:emailed',
+                'archived' => 'privacy:metadata:tool_certificate_issues:archived',
             ],
             'privacy:metadata:tool_certificate:issues'
         );
@@ -114,10 +119,12 @@ class provider implements
             return;
         }
 
-        $sql = 'SELECT i.*, t.name as certificatename
+        $sql = 'SELECT i.*, t.name as certificatename, c.fullname as coursename
                   FROM {tool_certificate_issues} i
                   JOIN {tool_certificate_templates} t
                     ON (t.id = i.templateid)
+             LEFT JOIN {course} c
+                    ON (c.id = i.courseid)
                  WHERE i.userid = :userid
               ORDER BY i.timecreated, i.id ASC';
 
@@ -134,6 +141,13 @@ class provider implements
                 'data' => self::export_issue_data($record->id),
                 'timecreated' => transform::datetime($record->timecreated),
                 'expires' => $record->expires ? transform::datetime($record->expires) : null,
+                // The issue's own data column: the name printed and what the issuing plugin stored. The key 'data' above
+                // holds the custom fields.
+                'storeddata' => json_decode((string) $record->data),
+                'component' => $record->component,
+                'course' => $record->coursename !== null ? format_string($record->coursename) : null,
+                'emailed' => transform::yesno($record->emailed),
+                'archived' => transform::yesno($record->archived),
             ];
 
             // One folder per issue, under its template's name: two issues of one template keep their own data and PDF.

@@ -70,6 +70,8 @@ class element extends \certificateelement_image\element {
             $this->filemanageroptions
         );
 
+        $this->add_printable_image_rule($mform);
+
         // Ensure that user hasn't uploaded a file and selected a shared image (should be neither or just one).
         if (element_helper::render_shared_image_picker_element($mform)) {
             $mform->addFormRule(function ($data) {

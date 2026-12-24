@@ -264,5 +264,13 @@ function xmldb_tool_certificate_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121404, 'tool', 'certificate');
     }
 
+    if ($oldversion < 2026122400) {
+        // Templates of deleted courses, and custom field values left in a context their template is no longer in.
+        tool_certificate_upgrade_repair_contexts();
+        // PDFs drawn again for a certificate that was revoked or erased meanwhile.
+        tool_certificate_delete_orphaned_issue_files();
+        upgrade_plugin_savepoint(true, 2026122400, 'tool', 'certificate');
+    }
+
     return true;
 }

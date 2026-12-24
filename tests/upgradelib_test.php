@@ -438,4 +438,54 @@ final class upgradelib_test extends advanced_testcase {
         tool_certificate_upgrade_encrypt_signature_passwords();
         $this->assertSame($before, $DB->get_records_menu('tool_certificate_elements', null, 'id', 'id, data'));
     }
+
+    /**
+     * The upgrade gives a template of a deleted course the system context, offered to no course, and brings every value
+     * of a certificate issued outside a course to its template's context, whether the value's own is gone or not.
+     */
+    public function test_tool_certificate_upgrade_repair_contexts(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->redirectMessages();
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $handler = \tool_certificate\customfield\issue_handler::create();
+        $handler->ensure_field_exists('programname', 'text', 'Program', true);
+        \tool_certificate\customfield\issue_handler::reset_caches();
+        $systemcontext = \context_system::instance();
+        $category = $this->getDataGenerator()->create_category();
+        $left = $this->getDataGenerator()->create_category();
+        $categorycontext = context_coursecat::instance($category->id);
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_user();
+        $missing = (int) $DB->get_field_sql('SELECT MAX(id) FROM {context}') + 100;
+        $orphan = $this->get_generator()->create_template(['name' => 'Orphan', 'shared' => 1]);
+        $moved = $this->get_generator()->create_template(['name' => 'Moved', 'shared' => 1, 'categoryid' => $category->id]);
+        $data = ['programname' => 'Nursing'];
+        $orphanissue = $this->get_generator()->issue($orphan, $user, null, $data, 'local_other');
+        $goneissue = $this->get_generator()->issue($moved, $user, null, $data, 'local_other');
+        $leftissue = $this->get_generator()->issue($moved, $user, null, $data, 'local_other');
+        $courseissue = $this->get_generator()->issue($moved, $user, null, $data, 'local_other', (int) $course->id);
+        $context = fn($issue): int => (int) $DB->get_field('customfield_data', 'contextid', ['instanceid' => $issue->id]);
+        $DB->set_field('tool_certificate_templates', 'contextid', $missing, ['id' => $orphan->get_id()]);
+        $DB->set_field('customfield_data', 'contextid', $missing, ['instanceid' => $orphanissue->id]);
+        $DB->set_field('customfield_data', 'contextid', $missing, ['instanceid' => $goneissue->id]);
+        $leftcontextid = context_coursecat::instance($left->id)->id;
+        $DB->set_field('customfield_data', 'contextid', $leftcontextid, ['instanceid' => $leftissue->id]);
+
+        // The second run changes nothing.
+        foreach ([1, 2] as $run) {
+            tool_certificate_upgrade_repair_contexts();
+            $record = $DB->get_record('tool_certificate_templates', ['id' => $orphan->get_id()]);
+            $this->assertEquals($systemcontext->id, $record->contextid, "run $run");
+            $this->assertEquals(0, $record->shared, "run $run");
+            $this->assertSame((int) $systemcontext->id, $context($orphanissue), "run $run");
+            $this->assertSame((int) $categorycontext->id, $context($goneissue), "run $run");
+            $this->assertSame((int) $categorycontext->id, $context($leftissue), "run $run");
+            // Controls: a template in its place, and the value of a certificate issued in a course.
+            $record = $DB->get_record('tool_certificate_templates', ['id' => $moved->get_id()]);
+            $this->assertEquals($categorycontext->id, $record->contextid, "run $run");
+            $this->assertEquals(1, $record->shared, "run $run");
+            $this->assertSame((int) \context_course::instance($course->id)->id, $context($courseissue), "run $run");
+        }
+    }
 }

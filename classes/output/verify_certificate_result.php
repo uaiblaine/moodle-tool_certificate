@@ -98,9 +98,7 @@ class verify_certificate_result implements renderable, templatable {
         $this->userprofileurl = new \moodle_url('/user/view.php', ['id' => $issue->userid]);
         $this->userfullname = @json_decode($issue->data, true)['userfullname'];
         $this->certificatename = $issue->certificatename;
-        $this->context = !empty($issue->contextid)
-            ? \context::instance_by_id((int) $issue->contextid, IGNORE_MISSING) ?: \context_system::instance()
-            : \context_system::instance();
+        $this->context = \tool_certificate\persistent\template::resolve_context((int) ($issue->contextid ?? 0));
         $strftimedatetime = get_string("strftimedatetime", "langconfig");
         $this->timecreated = userdate($issue->timecreated, $strftimedatetime);
         $this->expires = $issue->expires > 0

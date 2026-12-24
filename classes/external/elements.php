@@ -103,9 +103,14 @@ class elements extends external_api {
                     if ($element->get_id() == $params['id']) {
                         $record = $page->to_record();
                         // The editor lets an element be dragged partly off the top and left edges, so a position down
-                        // to minus the page's own size is one the interface sends.
+                        // to minus the page's own size is one the interface sends. Its left side may reach the right
+                        // edge, and the position it sends is the reference point's: half the element, or all of it,
+                        // further right when the element is centred or aligned right. The width of a text without a box
+                        // is not known here, so an element is taken as at least as wide as the page.
+                        $refpoint = min(2, max(0, (int) $element->get_refpoint()));
+                        $offset = max($record->width, (int) $element->get_width()) * $refpoint / 2;
                         if (
-                            $params['posx'] < -$record->width || $params['posx'] > $record->width
+                            $params['posx'] < -$record->width || $params['posx'] > $record->width + $offset
                             || $params['posy'] < -$record->height || $params['posy'] > $record->height
                         ) {
                             throw new \invalid_parameter_exception('The position is outside the page');

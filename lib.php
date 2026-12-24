@@ -266,10 +266,26 @@ function tool_certificate_pre_course_category_delete_move(
     $newcontext = $newcategory->get_context();
     $templates = \tool_certificate\persistent\template::get_records(['contextid' => $context->id]);
     foreach ($templates as $template) {
-        \tool_certificate\template::instance(0, $template->to_record())
-            ->move_files_to_new_context($newcontext->id);
+        \tool_certificate\template::instance(0, $template->to_record())->move_to_context($newcontext);
+    }
+}
 
-        $template->set('contextid', $newcontext->id)->update();
+/**
+ * Hook called before we delete a course.
+ * Moves the templates of the course, which older versions could create, to the system context: certificates issued from
+ * them by hand outlive the course. Not to the course's category, which may be the next thing deleted: core deletes the
+ * courses of a category after it called {@see tool_certificate_pre_course_category_delete()}.
+ *
+ * @param \stdClass $course The course record.
+ */
+function tool_certificate_pre_course_delete(\stdClass $course): void {
+    $context = context_course::instance($course->id);
+    $templates = \tool_certificate\persistent\template::get_records(['contextid' => $context->id]);
+    foreach ($templates as $record) {
+        $template = \tool_certificate\template::instance(0, $record->to_record());
+        $template->move_to_context(context_system::instance());
+        // Not offered to the other courses, which could not see it before.
+        $template->save((object) ['name' => $template->get_name(), 'shared' => 0]);
     }
 }
 

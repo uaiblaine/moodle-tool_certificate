@@ -704,4 +704,134 @@ final class pdf_fetch_and_element_scope_test extends \advanced_testcase {
         $this->assertTrue($this->submit_element($openargs, $fields)['submitted']);
         $this->assertSame(1, $DB->count_records('tool_certificate_elements', ['pageid' => $openpage]));
     }
+
+    /**
+     * A WebP image, a type the forms accept, is printed: as a PNG, which keeps its transparency, also when an SVG
+     * embeds it.
+     */
+    public function test_a_webp_image_is_printed(): void {
+        if (!function_exists('imagewebp')) {
+            $this->markTestSkipped('The GD library of this PHP has no WebP');
+        }
+        $this->setAdminUser();
+        $image = imagecreatetruecolor(4, 4);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 200, 10, 10, 127));
+        ob_start();
+        imagewebp($image, null, 100);
+        $webp = ob_get_clean();
+        $this->assertSame(IMAGETYPE_WEBP, getimagesizefromstring($webp)[2]);
+
+        $template = $this->certgenerator->create_template((object) ['name' => 'WebP']);
+        $pageid = $this->certgenerator->create_page($template)->get_id();
+        $draftid = $this->draft_with('logo.webp', $webp);
+        $answer = $this->submit_element(
+            ['pageid' => $pageid, 'element' => 'image'],
+            ['name' => 'Logo', 'image' => $draftid, 'width' => 10, 'height' => 10, 'posx' => 1, 'posy' => 1]
+        );
+        $this->assertTrue($answer['submitted'], $answer['html'] ?? '');
+        $page = template::instance($template->get_id())->get_pages()[$pageid];
+        $elements = $page->get_elements();
+        $element = reset($elements);
+
+        $drawn = [];
+        $pdf = $this->getMockBuilder(\pdf::class)->onlyMethods(['Image', 'ImageSVG'])->getMock();
+        $pdf->expects($this->once())->method('Image')->willReturnCallback(function ($data) use (&$drawn) {
+            $drawn[] = $data;
+            return null;
+        });
+        $pdf->expects($this->never())->method('ImageSVG');
+        $element->render($pdf, false, get_admin(), null);
+        $png = substr($drawn[0], 1);
+        $this->assertSame(IMAGETYPE_PNG, getimagesizefromstring($png)[2]);
+        $printed = imagecreatefromstring($png);
+        $this->assertSame(127, imagecolorsforindex($printed, imagecolorat($printed, 1, 1))['alpha']);
+
+        // Embedded in an SVG: written again as a PNG there.
+        $link = 'data:image/webp;base64,' . base64_encode($webp);
+        $svg = element_helper::svg_without_fetches('<svg xmlns="http://www.w3.org/2000/svg" '
+            . 'xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="' . $link . '" width="1" height="1"/></svg>');
+        $this->assertSame(1, preg_match('/href="data:image\/png;base64,([^"]+)"/', $svg, $embedded));
+        $this->assertSame(IMAGETYPE_PNG, getimagesizefromstring(base64_decode($embedded[1]))[2]);
+    }
+
+    /**
+     * A draft area of the current user that holds one file.
+     *
+     * @param string $name the file name
+     * @param string $content its bytes
+     * @return int the draft item id
+     */
+    private function draft_with(string $name, string $content): int {
+        global $USER;
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftid,
+            'filepath' => '/',
+            'filename' => $name,
+        ], $content);
+        return $draftid;
+    }
+
+    /**
+     * An image the certificate cannot print is refused by the element forms, uploaded or shared, and by the shared
+     * images form, before it is stored. One stored before stays, so the element can still be edited.
+     */
+    public function test_an_image_that_cannot_be_printed_is_refused_at_save(): void {
+        global $DB;
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Refused']);
+        $pageid = $this->certgenerator->create_page($template)->get_id();
+        $compressed = gzencode('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+        $png = base64_decode(substr(self::PNG, strlen('data:image/png;base64,')));
+        $fields = ['name' => 'Logo', 'width' => 10, 'height' => 10, 'posx' => 1, 'posy' => 1];
+        foreach (['image', 'digitalsignature'] as $type) {
+            $args = ['pageid' => $pageid, 'element' => $type];
+            $bad = $this->submit_element($args, $fields + ['image' => $this->draft_with('logo.svgz', $compressed)]);
+            $this->assertFalse($bad['submitted'], $type);
+            $this->assertStringContainsString('cannot be printed on a certificate: logo.svgz', $bad['html'], $type);
+            $this->assertSame(0, $DB->count_records('tool_certificate_elements', ['element' => $type]));
+            // Control: a PNG.
+            $good = $this->submit_element($args, $fields + ['image' => $this->draft_with('logo.png', $png)]);
+            $this->assertTrue($good['submitted'], $type);
+        }
+
+        // The element's stored image cannot be printed (saved by an older version): its position can still change.
+        $doctype = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+            . '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+        $id = (int) $DB->get_field('tool_certificate_elements', 'id', ['element' => 'image']);
+        $context = $template->get_context();
+        get_file_storage()->delete_area_files($context->id, 'tool_certificate', 'element', $id);
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'tool_certificate',
+            'filearea' => 'element', 'itemid' => $id, 'filepath' => '/', 'filename' => 'old.svg'], $doctype);
+        $kept = $this->submit_element(
+            ['id' => $id],
+            ['posx' => 7, 'image' => $this->draft_with('old.svg', $doctype)] + $fields
+        );
+        $this->assertTrue($kept['submitted'], $kept['html'] ?? '');
+        $this->assertEquals(7, $DB->get_field('tool_certificate_elements', 'posx', ['id' => $id]));
+
+        // A shared image, chosen by its id.
+        $shared = ['contextid' => \context_system::instance()->id, 'component' => 'tool_certificate', 'filearea' => 'image',
+            'itemid' => 0, 'filepath' => '/'];
+        $badfile = get_file_storage()->create_file_from_string($shared + ['filename' => 'shared.svgz'], $compressed);
+        $goodfile = get_file_storage()->create_file_from_string($shared + ['filename' => 'shared.png'], $png);
+        $empty = ['image' => file_get_unused_draft_itemid()];
+        $args = ['pageid' => $pageid, 'element' => 'image'];
+        $bad = $this->submit_element($args, $fields + $empty + ['fileid' => $badfile->get_id()]);
+        $this->assertFalse($bad['submitted']);
+        $this->assertStringContainsString('cannot be printed on a certificate: shared.svgz', $bad['html']);
+        $this->assertTrue($this->submit_element($args, $fields + $empty + ['fileid' => $goodfile->get_id()])['submitted']);
+
+        // The shared images form: a new one is refused, the one stored before is not.
+        $form = new upload_image_form();
+        $errors = $form->validation(['certificateimage' => $this->draft_with('new.svgz', $compressed . 'x')], []);
+        $this->assertStringContainsString('new.svgz', $errors['certificateimage']);
+        $this->assertSame([], $form->validation(['certificateimage' => $this->draft_with('shared.svgz', $compressed)], []));
+        $this->assertSame([], $form->validation(['certificateimage' => $this->draft_with('new.png', $png)], []));
+    }
 }

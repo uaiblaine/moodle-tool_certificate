@@ -121,7 +121,7 @@ class my_certificates_table extends \table_sql {
      * @return string
      */
     public function col_name($certificate) {
-        $context = \context::instance_by_id($certificate->contextid);
+        $context = persistent\template::resolve_context((int) $certificate->contextid);
         $name = format_string($certificate->name, true, ['context' => $context]);
 
         if ($certificate->coursename !== null) {
@@ -234,15 +234,16 @@ class my_certificates_table extends \table_sql {
     public function col_linkedin($issue) {
         global $OUTPUT;
 
+        $context = persistent\template::resolve_context((int) ($issue->contextid ?? 0));
         $params = [
-            'name' => $issue->name,
+            'name' => format_string($issue->name, true, ['context' => $context, 'escape' => false]),
             'issueYear' => date('Y', $issue->timecreated),
             'issueMonth' => date('m', $issue->timecreated),
             'certId' => $issue->code,
             'certUrl' => template::get_shareonlinkedincerturl($issue->code),
         ];
 
-        if ($issue->expires !== '0') {
+        if ((int) $issue->expires > 0) {
             $params['expirationYear'] = date('Y', $issue->expires);
             $params['expirationMonth'] = date('m', $issue->expires);
         }

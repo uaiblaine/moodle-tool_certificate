@@ -1,1 +1,1 @@
-s/if \(!\$template->can_revoke\(/if (false \&\& !\$template->can_revoke(/;
+s/if \(!\\tool_certificate\\template::can_revoke_issue\(\$issue\)\) \{/if (false) {/;
