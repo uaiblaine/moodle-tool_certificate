@@ -228,6 +228,8 @@
 - Web service classes and `lib.php` use `core_external` instead of the deprecated `lib/externallib.php`
   (port of upstream WPOS-207, moodle-tool_certificate#74)
 - Tests: PHPUnit attributes instead of doc-comment metadata
+- Behat: "the following certificate templates exist" gives a template one page unless `numberofpages` says otherwise, as
+  the form does, so a scenario that opens a certificate gets a PDF and not a page that says the file is not found
 - CI: Behat waits twice as long, for 5.3's slow TinyMCE setup on hosted runners
 ### Fixed
 - Paragraph element: the save check reads the text as it prints too, so a variable template authors may not
