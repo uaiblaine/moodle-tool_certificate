@@ -88,7 +88,7 @@ final class issue_lifecycle_test extends \advanced_testcase {
     }
 
     /**
-     * An issue revoked before its regeneration starts gets no file and no message.
+     * An issue revoked before its regeneration starts is not drawn: it gets no file and no message.
      */
     public function test_a_revoked_issue_is_not_drawn_again(): void {
         global $DB;
@@ -101,18 +101,21 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $template->revoke_issue($gone->id);
         $sink->clear();
 
+        scripted_file_system::install(fn() => null);
         try {
             $template->create_issue_file($gone, true, true);
             $this->fail('A revoked issue was regenerated');
         } catch (\dml_missing_record_exception $e) {
             $this->assertSame('tool_certificate_issues', $e->tablename);
         }
+        $this->assertSame(0, scripted_file_system::$calls);
         $this->assertNull($this->pdf_of((int) $gone->id));
         $this->assertSame(0, $sink->count());
         $this->assertFalse($DB->record_exists('tool_certificate_issues', ['id' => $gone->id]));
 
         // Control: the same call with the row there replaces the file and tells the holder.
         $template->create_issue_file($kept, true, true);
+        $this->assertSame(1, scripted_file_system::$calls);
         $this->assertNotEquals($keptfile, $this->pdf_of((int) $kept->id)->get_id());
         $this->assertSame(1, $sink->count());
     }

@@ -53,6 +53,8 @@ class scripted_file_system extends \file_system_filedir {
      */
     public static function install(callable $step): void {
         global $CFG;
+        // Core stores the empty content of directories once in a process, with the first directory: it is no certificate.
+        get_file_storage()->create_directory(\context_system::instance()->id, 'tool_certificate', 'scripted', 0, '/');
         self::$step = $step;
         self::$calls = 0;
         self::$pooled = null;

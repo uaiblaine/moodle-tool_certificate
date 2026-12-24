@@ -145,6 +145,9 @@ class regenerate_certificates extends adhoc_task {
      * Records how far the run got: in the task, which core saves when an attempt fails, and in its row, for a run that
      * ends without a word (a cron container replaced).
      *
+     * The marks of the certificates do not stand in for it: core lets a process that started just before the request
+     * take it, and none of its marks reaches the request ({@see self::is_before()}).
+     *
      * @param int $lastid the last issue id done, or tried
      * @param int[] $failedids the ids tried that failed
      */

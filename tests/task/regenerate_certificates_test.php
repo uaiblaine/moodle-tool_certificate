@@ -156,15 +156,16 @@ final class regenerate_certificates_test extends \advanced_testcase {
     /**
      * Runs the queued task once, as a new process of cron does: a failure puts it back in the queue.
      *
+     * @param int|null $processstart when that process started ({@see self::start_process()})
      * @return string|null the failure's error code, null when the task ended well or none is queued
      */
-    private function run_queued(): ?string {
+    private function run_queued(?int $processstart = null): ?string {
         $clock = \core\di::get(\core\clock::class);
         $task = \core\task\manager::get_next_adhoc_task($clock->time() + YEARSECS, false, regenerate_certificates::class);
         if (!$task) {
             return null;
         }
-        $this->start_process();
+        $this->start_process($processstart);
         ob_start();
         try {
             $task->execute();
@@ -244,6 +245,9 @@ final class regenerate_certificates_test extends \advanced_testcase {
     /**
      * An issue that fails does not stop the ones after it, and the next attempt takes that one alone: nobody gets a
      * second message. The failed one keeps its stored PDF meanwhile.
+     *
+     * The task's own record decides it, not the marks of the certificates: core lets a cron process that started just
+     * before the request take it, and what such a process drew does not stand for the request.
      */
     public function test_an_attempt_after_a_failure_repeats_nobody(): void {
         global $DB;
@@ -268,7 +272,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
         scripted_file_system::install(
             fn(int $call) => $call === 2 ? throw new \moodle_exception('storedfileproblem', 'error') : null
         );
-        $this->assertSame('regenerationfailed', $this->run_queued());
+        $this->assertSame('regenerationfailed', $this->run_queued(time() - MINSECS));
         $this->assertSame($stored, $this->file_id($issueids[1]));
         $this->assertSame(3, scripted_file_system::$calls);
         $this->assertEquals([$users[0]->id, $users[2]->id], array_column($sink->get_messages(), 'useridto'));
@@ -809,7 +813,8 @@ final class regenerate_certificates_test extends \advanced_testcase {
 
     /**
      * A run that ends without a word (its container replaced) left its progress in the task's row, so the next one goes
-     * on after the last issue done.
+     * on after the last issue done, also when the certificates' marks do not stand for the request: the run's process
+     * started just before it.
      */
     public function test_an_interrupted_run_goes_on_where_it_stopped(): void {
         global $DB;
@@ -836,13 +841,14 @@ final class regenerate_certificates_test extends \advanced_testcase {
                 $data = $DB->get_field('tool_certificate_issues', 'data', ['userid' => $users[2]->id], MUST_EXIST);
             }
         });
-        $this->run_queued();
+        $this->assertNull($this->run_queued(time() - MINSECS));
         scripted_file_system::uninstall();
         $this->assertCount(3, $sink->get_messages());
         $sink->clear();
         $DB->set_field('tool_certificate_issues', 'data', $data, ['userid' => $users[2]->id]);
 
         $next = \core\task\manager::adhoc_task_from_record($left);
+        $this->start_process();
         ob_start();
         $next->execute();
         ob_end_clean();
@@ -850,8 +856,8 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * When certificate after certificate fails, the run ends and says so, and the next attempt goes on: a site-wide
-     * failure is not taken for a finished task.
+     * When certificate after certificate fails, the run ends and says so: a site-wide failure is not taken for a
+     * finished task. The next attempt goes on, and reaches the certificates after them also when those fail again.
      */
     public function test_a_failing_site_ends_the_run(): void {
         global $DB;
@@ -861,8 +867,9 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $limit = 100;
         for ($i = 0; $i < $limit + 2; $i++) {
-            $DB->insert_record('tool_certificate_issues', (object) ['userid' => $user->id, 'templateid' => $template->get_id(),
-                'code' => "CODE{$i}", 'timecreated' => 1, 'component' => 'tool_certificate', 'data' => '{}']);
+            $lastid = $DB->insert_record('tool_certificate_issues', (object) ['userid' => $user->id,
+                'templateid' => $template->get_id(), 'code' => "CODE{$i}", 'timecreated' => 1,
+                'component' => 'tool_certificate', 'data' => '{}']);
         }
         regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], false);
 
@@ -870,10 +877,19 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $this->assertSame('regenerationfailed', $this->run_queued());
         $this->assertSame($limit, scripted_file_system::$calls);
 
-        // The file store works again: the failed ones and the two never reached.
+        // The same ones fail again: the two never reached are done.
+        $this->assertNull($this->file_id($lastid));
+        scripted_file_system::install(
+            fn(int $call) => $call <= $limit ? throw new \moodle_exception('storedfileproblem', 'error') : null
+        );
+        $this->assertSame('regenerationfailed', $this->run_queued());
+        $this->assertSame($limit + 2, scripted_file_system::$calls);
+        $this->assertNotNull($this->file_id($lastid));
+
+        // The file store works again: the failed ones alone.
         scripted_file_system::install(fn() => null);
         $this->assertNull($this->run_queued());
-        $this->assertSame($limit + 2, scripted_file_system::$calls);
+        $this->assertSame($limit, scripted_file_system::$calls);
         $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
         scripted_file_system::uninstall();
     }
