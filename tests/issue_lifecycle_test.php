@@ -517,8 +517,9 @@ final class issue_lifecycle_test extends \advanced_testcase {
         $pageid = array_key_first($template->get_pages());
         $draftid = file_get_unused_draft_itemid();
         $element = $this->certgenerator->create_element($pageid, 'image', ['image' => $draftid, 'width' => 5]);
-        get_file_storage()->create_file_from_string(['contextid' => $coursecontext->id, 'component' => 'tool_certificate',
-            'filearea' => 'element', 'itemid' => $element->get_id(), 'filepath' => '/', 'filename' => 'a.png'], base64_decode(self::PNG));
+        $filerecord = ['contextid' => $coursecontext->id, 'component' => 'tool_certificate', 'filearea' => 'element',
+            'itemid' => $element->get_id(), 'filepath' => '/', 'filename' => 'a.png'];
+        get_file_storage()->create_file_from_string($filerecord, base64_decode(self::PNG));
         $user = self::getDataGenerator()->create_user();
         $issue = $this->certgenerator->issue($template, $user, null, ['programname' => 'Nursing'], 'local_other');
         $otherissue = $this->certgenerator->issue($other, $user);
