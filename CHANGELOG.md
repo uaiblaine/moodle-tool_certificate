@@ -144,7 +144,8 @@
 - The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
   run continues where it stopped, so nobody is written to twice. The ones that failed are tried again, alone, by the next
   attempts of the task; a run ends after 100 new failures. A new request regenerates every certificate it names, whatever
-  an earlier one left undone; only the same request made again before its run starts is not queued twice. The user picture
+  an earlier one left undone, and the same request made again takes the place of an unfinished one, whose next attempt
+  would write to the same holders twice; made again before its run starts, it is not queued twice. The user picture
   element prints nothing for a deleted user whose context core removed, and a deleted user gets no message
 - WebP images are printed again, as PNG, which keeps their transparency, where PHP's GD library reads WebP. The image and
   digital signature elements and the shared images form refuse a new image a certificate cannot print (a compressed SVG,

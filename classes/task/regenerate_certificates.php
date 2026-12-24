@@ -89,6 +89,10 @@ class regenerate_certificates extends adhoc_task {
         $issues->close();
 
         if ($failedids) {
+            if ($this->is_requested_again()) {
+                mtrace(count($failedids) . " certificates failed: they are left to a later request for the same certificates.");
+                return;
+            }
             throw new \moodle_exception('regenerationfailed', 'tool_certificate', '', count($failedids));
         }
     }
@@ -148,7 +152,8 @@ class regenerate_certificates extends adhoc_task {
      *
      * The same request waiting for its first run is not queued again. Any other request is a run of its own: core would
      * answer it with the row of an earlier one, which goes on from the progress recorded there (it finds the row by what
-     * was first queued) and leaves the certificates already done as they are.
+     * was first queued) and leaves the certificates already done as they are. The new run does all that an unfinished
+     * run of the same request has left, so that one is withdrawn: its next attempt would write to its holders again.
      *
      * @param string $actiontype
      * @param int $templateid
@@ -166,15 +171,71 @@ class regenerate_certificates extends adhoc_task {
         ]);
         $task->set_component('tool_certificate');
         $task->set_userid((int) $USER->id);
-        foreach (\core\task\manager::get_adhoc_tasks(self::class, false, true) as $waiting) {
-            if (
-                (int) $waiting->get_userid() === (int) $USER->id
-                && $waiting->get_custom_data_as_string() === $task->get_custom_data_as_string()
-                && $waiting->get_attempts_available() > 0
-            ) {
-                return;
+        $waits = false;
+        $unfinished = [];
+        foreach ($task->get_same_requests() as $earlier) {
+            $started = $earlier->get_timestarted() || isset($earlier->get_custom_data()->lastid);
+            if (!$started && $earlier->get_attempts_available() > 0) {
+                $waits = true;
+            } else {
+                $unfinished[] = (int) $earlier->get_id();
             }
         }
-        \core\task\manager::queue_adhoc_task($task);
+        if (!$waits) {
+            \core\task\manager::queue_adhoc_task($task);
+        }
+        array_map([self::class, 'withdraw'], $unfinished);
+    }
+
+    /**
+     * The queued tasks of this task's user that ask for the same as this one, itself included when it is queued.
+     *
+     * @return self[]
+     */
+    private function get_same_requests(): array {
+        $request = function (self $task): string {
+            $data = $task->get_custom_data();
+            return json_encode([$data->actiontype, $data->templateid, $data->issueids, $data->sendnotification]);
+        };
+        return array_filter(
+            \core\task\manager::get_adhoc_tasks(self::class),
+            fn(self $task): bool => (int) $task->get_userid() === (int) $this->get_userid() && $request($task) === $request($this)
+        );
+    }
+
+    /**
+     * Whether the same request was made again while this one ran, and its run is still to end: it does every certificate
+     * from the beginning, the ones that failed here too.
+     *
+     * @return bool
+     */
+    private function is_requested_again(): bool {
+        if (!$this->get_id()) {
+            return false;
+        }
+        foreach ($this->get_same_requests() as $later) {
+            if ((int) $later->get_id() > (int) $this->get_id() && $later->get_attempts_available() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Takes an unfinished run out of the queue, unless it is running: cron holds the task's lock from before it reads
+     * the row until the attempt ends. {@see self::is_requested_again()} answers for one that runs.
+     *
+     * @param int $taskid
+     */
+    private static function withdraw(int $taskid): void {
+        $lock = \core\lock\lock_config::get_lock_factory('cron')->get_lock('adhoc_' . $taskid, 0);
+        if (!$lock) {
+            return;
+        }
+        try {
+            \core\task\manager::delete_adhoc_task($taskid);
+        } finally {
+            $lock->release();
+        }
     }
 }

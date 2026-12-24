@@ -1,1 +1,1 @@
-s/\$waiting->get_attempts_available\(\) > 0/true/;
+s/\$earlier->get_attempts_available\(\) > 0/true/;

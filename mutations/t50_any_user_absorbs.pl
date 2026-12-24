@@ -1,1 +1,1 @@
-s/\(int\) \$waiting->get_userid\(\) === \(int\) \$USER->id/true/;
+s/\(int\) \$task->get_userid\(\) === \(int\) \$this->get_userid\(\)/true/;
