@@ -53,7 +53,7 @@ class regenerate_certificates extends adhoc_task {
      * not stop the ones after it; it is tried again, alone, by the next attempts core gives the task. What another
      * regeneration did since the request was made is passed over ({@see self::is_before()}).
      *
-     * One mark, of the start of the attempt, goes to every certificate of it: the process keeps the settings, filters
+     * One mark, read when the attempt starts, goes to every certificate of it: the process keeps the settings, filters
      * and strings it has read, so a request made during the attempt cannot count on what is drawn after it either.
      *
      * @return void
@@ -160,7 +160,8 @@ class regenerate_certificates extends adhoc_task {
     }
 
     /**
-     * Whether this request was made before a regeneration, by any route, began (a queued one, its attempt).
+     * Whether this request was made before a regeneration, by any route: before its process started, and before its mark
+     * was read.
      *
      * @param int[] $mark the mark of that regeneration ({@see self::get_mark()})
      * @return bool
@@ -170,8 +171,9 @@ class regenerate_certificates extends adhoc_task {
             return false;
         }
         [$taskid, $time] = $mark;
-        // The ids order the two exactly. The time only refuses a mark whose ids are of another sequence: a database
-        // moved to another server, an issue restored from another site.
+        // The time refuses a process that started before the request, whatever it drew since, and a mark whose ids are of
+        // another sequence (a database moved to another server, an issue restored from another site). The ids order the
+        // two within a second.
         return $taskid >= $this->get_id() && $time >= ($this->get_custom_data()->timerequested ?? 0);
     }
 
@@ -185,16 +187,18 @@ class regenerate_certificates extends adhoc_task {
     }
 
     /**
-     * The mark of a regeneration that begins now: the last task in the queue, and the time.
+     * The mark of a regeneration by this process: the last task in the queue now, and when the process started.
      *
-     * A request still to be done is in the queue, so the mark's id reaches the request's exactly when the request was
-     * made before the regeneration began. Two times could not tell which came first within a second.
+     * The time is the age of what the process knows: it holds the site's settings as it read them at its start, so it is
+     * that, and not the moment of a drawing, that tells which of two drawings is the newer one. A request still to be
+     * done is in the queue, so the mark's id reaches the request's only when the request was made before the mark was
+     * read. Two times could not tell which came first within a second.
      *
      * @return int[] the task's id and the time
      */
     public static function get_mark(): array {
         global $DB;
-        return [(int) $DB->get_field_sql('SELECT MAX(id) FROM {task_adhoc}'), time()];
+        return [(int) $DB->get_field_sql('SELECT MAX(id) FROM {task_adhoc}'), (int) $_SERVER['REQUEST_TIME']];
     }
 
     /**

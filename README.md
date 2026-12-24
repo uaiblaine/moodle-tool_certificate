@@ -137,12 +137,13 @@ Security notes
   Turn it off on a site that grants `tool/certificate:verify` to guests or runs several tenants, and rate-limit those
   two pages per IP at the reverse proxy or the WAF: codes keep their historical format, which is no secret on its own.
 - **Regeneration.** One request regenerates at most 1000 issued certificates; a request that names more is refused
-  before any is read. A regeneration never draws over what another one began to draw after it was asked for: a queued
-  request leaves that PDF as it is and, when it sends messages and nobody wrote to the holder about it, sends that
-  PDF. Requests that wait in the queue together write once to each holder. A request made while another runs does
-  again all that the running one does, and writes to those holders again: the running one keeps the site's settings of
-  its start. A request also makes the cron processes that run at that moment end after their current task, as purging
-  the caches does, and the next cron takes it with the site's current settings.
+  before any is read. A queued request passes over a certificate regenerated since it was made, unless it sends
+  messages and nobody wrote to the holder since: it draws that PDF again and sends it. No regeneration draws over the
+  PDF of a process that started after its own, whose settings may be newer: it sends that one. Requests that wait in
+  the queue together write once to each holder. A request made while another runs does again all that the running one
+  does, and writes to those holders again: the running one keeps the site's settings of its start. A request also
+  makes the cron processes that run at that moment end after their current task, as purging the caches does, and the
+  next cron takes it with the site's current settings.
 - **Separate groups.** In a course with separate groups, a teacher who does not access all groups (`moodle/site:accessallgroups`)
   views, regenerates and revokes only the certificates of the members of their own groups. The course certificate
   activity's own group mode decides for the certificates it issued. Verifying a code asks no group.

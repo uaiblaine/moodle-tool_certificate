@@ -248,6 +248,8 @@ final class certificate_renew_test extends \advanced_testcase {
         }
         $this->assertSame(0, $sink->count());
 
+        // The form's request starts after the one that queued the run.
+        $_SERVER['REQUEST_TIME'] = time();
         $single = ['actiontype' => 'regeneratesingleuser'];
         $this->assertTrue($this->submit($single + ['issueids' => $issues[0]->id, 'sendnotification' => 1])['submitted']);
         $this->assertTrue($this->submit($single + ['issueids' => $issues[1]->id])['submitted']);

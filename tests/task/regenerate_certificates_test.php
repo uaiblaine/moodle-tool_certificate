@@ -145,7 +145,16 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * Runs the queued task once, as cron does: a failure puts it back in the queue.
+     * What comes next is another process, of cron or of the web, with the site's settings of its start.
+     *
+     * @param int|null $time when it started; null for a moment after every process before it, and not before now
+     */
+    private function start_process(?int $time = null): void {
+        $_SERVER['REQUEST_TIME'] = $time ?? max(time(), $_SERVER['REQUEST_TIME'] + 1);
+    }
+
+    /**
+     * Runs the queued task once, as a new process of cron does: a failure puts it back in the queue.
      *
      * @return string|null the failure's error code, null when the task ended well or none is queued
      */
@@ -155,6 +164,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
         if (!$task) {
             return null;
         }
+        $this->start_process();
         ob_start();
         try {
             $task->execute();
@@ -368,6 +378,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $before = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
 
         $ids = array_map(fn(int $i): int => $issueids[$i], $covered);
+        $this->start_process();
         if ($other === 'single') {
             $issue = $DB->get_record('tool_certificate_issues', ['id' => $ids[0]]);
             \tool_certificate\template::instance($template->get_id())->create_issue_file($issue, true, true);
@@ -418,18 +429,20 @@ final class regenerate_certificates_test extends \advanced_testcase {
         [$template, $issueids, $userids, $sink] = $this->three_certificates_and_a_failed_run();
         $issue = fn(int $i): \stdClass => $DB->get_record('tool_certificate_issues', ['id' => $issueids[$i]]);
         $failed = $this->file_id($issueids[1]);
+        $this->start_process();
         $template->create_issue_file($issue(1), true, false);
         $this->assertSame([], $this->written_to($sink));
         $file = $this->file_id($issueids[1]);
         $this->assertNotSame($failed, $file);
         $this->run_everything_queued();
         $this->assertSame([$userids[1]], $this->written_to($sink));
-        // Only the message was owed: the process of the request may hold older settings than the one that drew since.
-        $this->assertSame($file, $this->file_id($issueids[1]));
+        // The message goes with a PDF of the process that sends it, which started after that drawing.
+        $this->assertNotSame($file, $this->file_id($issueids[1]));
 
         // The other way round: what was drawn since is left as it is, with a message or without. Control: the third.
         $before = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
         regenerate_certificates::queue('regenerateall', (int) $template->get_id(), [], false);
+        $this->start_process();
         $template->create_issue_file($issue(0), true, true);
         $template->create_issue_file($issue(1), true, false);
         $drawn = [$this->file_id($issueids[0]), $this->file_id($issueids[1])];
@@ -449,6 +462,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
         // The holder's account is deleted while another regeneration writes to them, and restored afterwards.
         $DB->set_field('user', 'deleted', 1, ['id' => $userids[1]]);
         $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueids[1]]);
+        $this->start_process();
         $template->create_issue_file($issue, true, true);
         $this->assertSame([], $this->written_to($sink));
         $DB->set_field('user', 'deleted', 0, ['id' => $userids[1]]);
@@ -476,6 +490,8 @@ final class regenerate_certificates_test extends \advanced_testcase {
         }
         $sink->clear();
         $this->queue_all($template);
+        // The run's process starts at a time no request of this test reaches: only the order in the queue tells.
+        $this->start_process(time() + MINSECS);
         scripted_file_system::install(fn(int $call) => $call === 2 ? $this->queue_all($template) : null);
         $this->assertNull($this->run_queued());
         $this->assertSame(1, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
@@ -499,8 +515,100 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * A run leaves a PDF drawn since its request as it is, and the message it sends about it counts as that drawing's:
-     * a later request the drawing already covers writes to nobody again.
+     * Two requests with messages that wait in the queue together write once to each holder, also to one whose certificate
+     * was regenerated between the two without a message: the first draws it again, and its message is about a PDF that
+     * the second request asks for too.
+     *
+     * @param bool $queued whether the regeneration between the two is a queued run, not the action of one certificate
+     */
+    #[DataProvider('silent_regeneration_provider')]
+    public function test_a_silent_regeneration_between_two_requests_repeats_no_message(bool $queued): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $issueids = [];
+        $userids = [];
+        for ($i = 0; $i < 2; $i++) {
+            $userids[$i] = (int) $this->getDataGenerator()->create_user()->id;
+            $issueids[$i] = (int) $this->certgenerator->issue($template, (object) ['id' => $userids[$i]])->id;
+        }
+        $sink->clear();
+        $this->queue_all($template);
+        $first = $DB->get_field('task_adhoc', 'id', ['component' => 'tool_certificate'], MUST_EXIST);
+
+        $before = $this->file_id($issueids[1]);
+        if ($queued) {
+            $DB->set_field('task_adhoc', 'nextruntime', time() + HOURSECS, ['id' => $first]);
+            regenerate_certificates::queue('regenerateselectedusers', 0, [$issueids[1]], false);
+            $this->assertNull($this->run_queued());
+            $DB->set_field('task_adhoc', 'nextruntime', 1, ['id' => $first]);
+        } else {
+            $this->start_process();
+            $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issueids[1]]), true);
+        }
+        $silent = $this->file_id($issueids[1]);
+        $this->assertNotSame($before, $silent);
+        $this->assertSame([], $this->written_to($sink));
+
+        $this->queue_all($template);
+        $this->assertNull($this->run_queued());
+        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $first]));
+        $this->assertSame($userids, $this->written_to($sink));
+        $sent = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
+
+        $sink->clear();
+        $this->run_everything_queued();
+        $this->assertSame([], $this->written_to($sink));
+        $this->assertSame($sent, array_map(fn(int $issueid) => $this->file_id($issueid), $issueids));
+        $this->assertNotSame($silent, $sent[1]);
+
+        // Control: a request made after the message writes again.
+        $this->queue_all($template);
+        $this->run_everything_queued();
+        $this->assertSame($userids, $this->written_to($sink));
+    }
+
+    /**
+     * What regenerates a certificate without a message.
+     *
+     * @return array
+     */
+    public static function silent_regeneration_provider(): array {
+        return ['the action of one certificate' => [false], 'a queued run' => [true]];
+    }
+
+    /**
+     * What a process draws after a request does not stand in for it when the process started before: it holds the
+     * settings of its start, and the request may follow a correction of one. Control: a process that starts afterwards.
+     */
+    public function test_an_older_process_does_no_later_request(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $userid = (int) $this->getDataGenerator()->create_user()->id;
+        $issueid = (int) $this->certgenerator->issue($template, (object) ['id' => $userid])->id;
+        $request = function (?int $processstart) use ($DB, $template, $issueid, $sink): array {
+            $this->queue_all($template);
+            $this->start_process($processstart);
+            $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issueid]), true, true);
+            $file = $this->file_id($issueid);
+            $sink->clear();
+            $this->run_everything_queued();
+            return [$file !== $this->file_id($issueid), $this->written_to($sink)];
+        };
+        $this->assertSame([true, [$userid]], $request(time() - MINSECS));
+        $this->assertSame([false, []], $request(null));
+    }
+
+    /**
+     * A run leaves the PDF of a process that started after its own as it is, and the message it sends about it counts as
+     * that drawing's: a later request the drawing already covers writes to nobody again.
      */
     public function test_a_run_sends_the_newer_pdf_and_later_requests_know(): void {
         global $DB;
@@ -525,6 +633,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
             if ($call === 1) {
                 $this->queue_all($template);
                 $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueids[1]]);
+                $this->start_process();
                 $file = (int) $template->create_issue_file($issue, true, false)->get_id();
             }
         });
@@ -545,8 +654,8 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
-     * The action of one certificate that waited for its lock follows the same rule: what began after it is neither drawn
-     * over nor written about twice. Control: the marks of an earlier regeneration.
+     * The action of one certificate that waited for its lock follows the same rule: what a process that started after its
+     * own did is neither drawn over nor written about twice. Control: the marks of an earlier process.
      */
     public function test_an_action_that_waited_keeps_what_began_after_it(): void {
         global $DB;
@@ -568,6 +677,7 @@ final class regenerate_certificates_test extends \advanced_testcase {
             $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issueid]), true, true);
             return [$file !== $this->file_id($issueid), $this->written_to($sink)];
         };
+        $this->start_process();
         $later = time() + HOURSECS;
         $earlier = time() - HOURSECS;
         $this->assertSame([false, []], $regenerate($later, $later));

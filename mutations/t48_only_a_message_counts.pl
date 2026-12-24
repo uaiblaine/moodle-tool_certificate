@@ -1,1 +1,1 @@
-s/!\$beganafter\(\$drawn\)/!\$beganafter(\$messaged)/;
+s/!\$covers\(\$drawn\)/!\$covers(\$messaged)/;

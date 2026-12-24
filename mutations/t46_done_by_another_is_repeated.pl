@@ -1,1 +1,1 @@
-s/if \(!\$file \|\| !\$beganafter\(\$drawn\)\) \{/if (true) {/; s/ && !\$beganafter\(\$messaged\)//;
+s/if \(!\$file \|\| \(!\$isnewer[^\n]+\{/if (true) {/; s/ && !\$covers\(\$messaged\)//;

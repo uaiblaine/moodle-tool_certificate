@@ -973,10 +973,11 @@ class template {
      * An issue revoked or erased meanwhile gets no file and no message: its row is looked for again after the PDF is
      * stored, since drawing takes time.
      *
-     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data when its drawing
-     * began and, once a message went out, which drawing it was about. Under that lock two questions are asked, each of its
-     * own mark: what a regeneration began to draw after this one was asked for is never drawn over, since this process may
-     * hold older settings than that one; and a message still owed goes out with the PDF there is.
+     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data the mark of its
+     * drawing and, once a message went out, of the drawing it was about ({@see task\regenerate_certificates::get_mark()}).
+     * Under that lock: what a process that started after this one drew is never drawn over, since this one may hold older
+     * settings; anything else is drawn again, unless that drawing did all that was asked for, the message included. A
+     * message still owed goes out with the PDF there is then.
      *
      * @param \stdClass $issue
      * @param bool $regenerate
@@ -1004,7 +1005,7 @@ class template {
             }
             return $file;
         }
-        // Read before the wait for the lock and before the template's pages: a change made later is not in this drawing.
+        // Read before the wait for the lock and before the template's pages: a request made later is not in this drawing.
         // A queued request's is that of its attempt.
         $mark = $request?->get_attempt_mark() ?? task\regenerate_certificates::get_mark();
         $lock = \core\lock\lock_config::get_lock_factory('tool_certificate_regenerate')->get_lock("issue{$issue->id}", 30);
@@ -1018,15 +1019,17 @@ class template {
             $marks = json_decode((string) $issue->data, true);
             $drawn = $marks[task\regenerate_certificates::DATA_DRAWN] ?? [0, 0];
             $messaged = $marks[task\regenerate_certificates::DATA_MESSAGED] ?? [0, 0];
-            // An action was asked for when it began, and has no place in the queue: only its time tells.
-            $beganafter = fn(array $other): bool => $request ? $request->is_before($other) : $other[1] > $mark[1];
+            $isnewer = fn(array $other): bool => $other[1] > $mark[1];
+            // An action was asked for when its process started, and has no place in the queue: only that time tells.
+            $covers = fn(array $other): bool => $request ? $request->is_before($other) : $isnewer($other);
+            $owed = $sendnotification && !$covers($messaged);
 
             $file = $this->get_stored_issue_file($issue);
-            if (!$file || !$beganafter($drawn)) {
+            if (!$file || (!$isnewer($drawn) && ($owed || !$covers($drawn)))) {
                 $file = $this->store_issue_file($issue, $mark);
                 $drawn = $mark;
             }
-            if ($sendnotification && !$beganafter($messaged) && self::send_issue_notification($issue, $file)) {
+            if ($owed && self::send_issue_notification($issue, $file)) {
                 // The message is about this PDF: a later request that its drawing covers owes none.
                 self::write_issue_data($issue, [task\regenerate_certificates::DATA_MESSAGED => $drawn]);
             }

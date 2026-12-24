@@ -1,1 +1,1 @@
-s/ && !\$beganafter\(\$messaged\)//;
+s/ && !\$covers\(\$messaged\)//;
