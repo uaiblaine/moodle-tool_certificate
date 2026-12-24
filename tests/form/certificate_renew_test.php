@@ -22,8 +22,13 @@ use context_course;
 use core_form\external\dynamic_form as dynamic_form_service;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use tool_certificate\scripted_file_system;
 use tool_certificate\task\regenerate_certificates;
 use tool_certificate\template;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../fixtures/scripted_file_system.php');
 
 /**
  * Which issues the renew form regenerates, entered through core's dynamic form service.
@@ -77,6 +82,14 @@ final class certificate_renew_test extends \advanced_testcase {
         );
         $sitetemplate = $this->certgenerator->create_template((object) ['name' => 'Site template']);
         $this->foreignissue = $this->certgenerator->issue($sitetemplate, self::getDataGenerator()->create_user());
+    }
+
+    /**
+     * The site's file system comes back, whatever a test did to it.
+     */
+    protected function tearDown(): void {
+        scripted_file_system::uninstall();
+        parent::tearDown();
     }
 
     /**
@@ -196,6 +209,49 @@ final class certificate_renew_test extends \advanced_testcase {
         $this->assertSame($foreignfile, $this->file_id($this->foreignissue));
         // Control: the teacher's own issue in the same run.
         $this->assertNotSame($ownfile, $this->file_id($this->ownissue));
+    }
+
+    /**
+     * The same selection submitted again after a run that failed in part leaves one run in the queue, the new one, though
+     * the first rewrote rows of the issues, which PostgreSQL then returns in another order.
+     */
+    public function test_a_selection_submitted_again_replaces_the_unfinished_run(): void {
+        global $DB;
+        $this->preventResetByRollback();
+        $this->setUser($this->teacher);
+        $issueids = [(int) $this->ownissue->id];
+        for ($i = 0; $i < 2; $i++) {
+            $learner = self::getDataGenerator()->create_and_enrol($this->course, 'student');
+            $courseid = (int) $this->course->id;
+            $issue = $this->certgenerator->issue($this->owntemplate, $learner, null, [], 'tool_certificate', $courseid);
+            $issueids[] = (int) $issue->id;
+        }
+        $request = ['actiontype' => 'regenerateselectedusers', 'issueids' => implode(',', $issueids)];
+        $this->assertTrue($this->submit($request)['submitted']);
+
+        scripted_file_system::install(
+            fn(int $call) => $call === 2 ? throw new \moodle_exception('storedfileproblem', 'error') : null
+        );
+        $time = \core\di::get(\core\clock::class)->time();
+        $task = \core\task\manager::get_next_adhoc_task($time, false, regenerate_certificates::class);
+        ob_start();
+        try {
+            $task->execute();
+            $this->fail('The run did not fail');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('regenerationfailed', $e->errorcode);
+            \core\task\manager::adhoc_task_failed($task);
+        } finally {
+            ob_end_clean();
+            scripted_file_system::uninstall();
+        }
+        $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $task->get_id()]));
+
+        $this->assertTrue($this->submit($request)['submitted']);
+        $queued = array_values(\core\task\manager::get_adhoc_tasks(regenerate_certificates::class));
+        $this->assertCount(1, $queued);
+        $this->assertNotEquals($task->get_id(), $queued[0]->get_id());
+        $this->assertEqualsCanonicalizing($issueids, $queued[0]->get_custom_data()->issueids);
     }
 
     /**

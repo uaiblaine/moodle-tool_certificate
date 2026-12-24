@@ -391,6 +391,69 @@ final class regenerate_certificates_test extends \advanced_testcase {
     }
 
     /**
+     * The same selection made again takes the place of the unfinished one, whatever the order of its ids (the renew form
+     * sends them as the database returns the rows, and a run rewrites the rows it does); another selection does not.
+     *
+     * @param bool $during whether the selection is made again while the first run goes on, not after it failed
+     */
+    #[DataProvider('repeated_selection_provider')]
+    public function test_a_selection_repeated_in_another_order_is_the_same_request(bool $during): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $issueids = [];
+        $userids = [];
+        for ($i = 0; $i < 3; $i++) {
+            $userids[$i] = $this->getDataGenerator()->create_user()->id;
+            $issueids[$i] = (int) $this->certgenerator->issue($template, (object) ['id' => $userids[$i]])->id;
+        }
+        $select = fn(array $ids) => regenerate_certificates::queue('regenerateselectedusers', 0, $ids, true);
+        $again = [$issueids[1], $issueids[2], $issueids[0]];
+        $select($issueids);
+        $first = (int) $DB->get_field('task_adhoc', 'id', ['component' => 'tool_certificate'], MUST_EXIST);
+        scripted_file_system::install(function (int $call) use ($during, $select, $again): void {
+            if ($call === 2) {
+                if ($during) {
+                    $select($again);
+                }
+                throw new \moodle_exception('storedfileproblem', 'error');
+            }
+        });
+        $task = $this->claim_queued();
+        \core\task\manager::adhoc_task_starting($task);
+        $this->assertSame($during ? null : 'regenerationfailed', $this->run_claimed($task));
+        scripted_file_system::uninstall();
+
+        $sink->clear();
+        if (!$during) {
+            // Control: a selection that leaves one out is a request of its own, and the first one keeps its retry.
+            $select([$issueids[0], $issueids[1]]);
+            $other = (int) $DB->get_field_select('task_adhoc', 'MAX(id)', 'component = ?', ['tool_certificate']);
+            $this->assertGreaterThan($first, $other);
+            $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $first]));
+            $DB->delete_records('task_adhoc', ['id' => $other]);
+
+            $select($again);
+        }
+        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $first]));
+        $this->assertSame(1, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+        $this->run_everything_queued();
+        $this->assertEquals($userids, array_column($sink->get_messages(), 'useridto'));
+    }
+
+    /**
+     * When a selection is made again.
+     *
+     * @return array
+     */
+    public static function repeated_selection_provider(): array {
+        return ['after a run that failed' => [false], 'while the run goes on' => [true]];
+    }
+
+    /**
      * An attempt cron has taken is not withdrawn by another request, and the failures of the later request stay its own.
      * An attempt that ended without a word, its lock free and its row marked as running, is withdrawn.
      */

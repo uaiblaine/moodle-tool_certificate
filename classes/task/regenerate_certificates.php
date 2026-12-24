@@ -190,12 +190,16 @@ class regenerate_certificates extends adhoc_task {
     /**
      * The queued tasks of this task's user that ask for the same as this one, itself included when it is queued.
      *
+     * The order of the issue ids is no part of the request: the renew form sends them as the database returns the rows.
+     *
      * @return self[]
      */
     private function get_same_requests(): array {
         $request = function (self $task): string {
             $data = $task->get_custom_data();
-            return json_encode([$data->actiontype, $data->templateid, $data->issueids, $data->sendnotification]);
+            $issueids = $data->issueids;
+            sort($issueids);
+            return json_encode([$data->actiontype, $data->templateid, $issueids, $data->sendnotification]);
         };
         return array_filter(
             \core\task\manager::get_adhoc_tasks(self::class),
