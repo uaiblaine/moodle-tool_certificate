@@ -356,6 +356,27 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
+     * An empty stored file, what a template without pages draws, is not sent: a blank download would pass for the
+     * certificate.
+     */
+    public function test_an_empty_certificate_is_not_sent(): void {
+        $holder = $this->getDataGenerator()->create_user();
+        $template = $this->get_certificate_generator()->create_template((object) ['name' => 'Blank']);
+        $issue = $this->get_certificate_generator()->issue($template, $holder);
+        $file = $template->get_issue_file($issue);
+        $this->assertEquals(0, $file->get_filesize());
+        [, , $args, $hash] = $this->issue_with_file($holder);
+        $system = \context_system::instance();
+
+        $this->setUser($holder);
+        $this->assertTrue(permission::can_download_issue($template, $issue));
+        $blank = [$file->get_timemodified(), $issue->code . '.pdf'];
+        $this->assertFalse($this->reaches_send($system, 'issues', $blank, $file->get_contenthash()));
+        // Control: the same holder is sent a certificate that has something to show.
+        $this->assertTrue($this->reaches_send($system, 'issues', $args, $hash));
+    }
+
+    /**
      * With "Verifiers download the certificate" off, a verifier who is neither the holder nor staff is not sent the
      * PDF; the holder and who views every certificate still are, and the setting on sends it to the verifier again.
      */

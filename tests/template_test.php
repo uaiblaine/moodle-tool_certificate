@@ -234,7 +234,7 @@ final class template_test extends advanced_testcase {
     }
 
     /**
-     * Test delete_page
+     * Test delete_page: the last page stays, as the editor offers no control to delete it.
      */
     public function test_delete_page(): void {
         global $DB;
@@ -247,7 +247,12 @@ final class template_test extends advanced_testcase {
         $certificate1->delete_page($pageid1);
         $this->assertEquals(1, $DB->count_records('tool_certificate_pages', ['templateid' => $certificate1->get_id()]));
         $certificate1->delete_page($pageid2);
-        $this->assertEquals(0, $DB->count_records('tool_certificate_pages', ['templateid' => $certificate1->get_id()]));
+        $this->assertEquals([$pageid2], $DB->get_fieldset_select(
+            'tool_certificate_pages',
+            'id',
+            'templateid = ?',
+            [$certificate1->get_id()]
+        ));
     }
 
     /**

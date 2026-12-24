@@ -144,6 +144,9 @@ Security notes
   does, and writes to those holders again: the running one keeps the site's settings of its start. A request also
   makes the cron processes that run at that moment end after their current task, as purging the caches does, and the
   next cron takes it with the site's current settings.
+- **Empty files.** A certificate whose stored PDF is an empty file is drawn when somebody opens it, as one whose file is
+  missing, archived or not; its holder is not written to. While its template has no pages there is nothing to draw, and
+  the file is answered as not found.
 - **Separate groups.** In a course with separate groups, a teacher who does not access all groups (`moodle/site:accessallgroups`)
   views, regenerates and revokes only the certificates of the members of their own groups. The course certificate
   activity's own group mode decides for the certificates it issued. Verifying a code asks no group.

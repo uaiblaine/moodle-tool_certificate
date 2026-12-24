@@ -139,6 +139,13 @@
 - The pages of a template pass the escaped name to the page heading on purpose. This was not exploitable: core cleans
   a heading set without formatting, so the plain name printed the same
 ### Fixed
+- **A certificate stored as an empty file is drawn when it is opened.** Such a file was served for ever as a blank
+  download. The PDF is now drawn from the template, archived certificates included, one request at a time; the holder is
+  not written to again. A regeneration does the same, also when a newer drawing left the empty file
+- Certificates issued by the same request that made their template no longer come out empty, or without a page added
+  after the template was first read: this is what stored the empty files
+- The last page of a template cannot be deleted, whatever a request asks; the editor never offered it. A certificate
+  that is still empty, because its template has no pages, is answered as a file that is not there
 - Restoring or importing into a course after deleting its contents no longer deletes the certificates issued in it: they
   are deleted when the course itself is
 - The regeneration of many certificates goes on after one that fails, and an attempt after a failure or an interrupted
@@ -221,6 +228,8 @@
 - Web service classes and `lib.php` use `core_external` instead of the deprecated `lib/externallib.php`
   (port of upstream WPOS-207, moodle-tool_certificate#74)
 - Tests: PHPUnit attributes instead of doc-comment metadata
+- Behat: "the following certificate templates exist" gives a template one page unless `numberofpages` says otherwise, as
+  the form does, so a scenario that opens a certificate gets a PDF and not a page that says the file is not found
 - CI: Behat waits twice as long, for 5.3's slow TinyMCE setup on hosted runners
 ### Fixed
 - Paragraph element: the save check reads the text as it prints too, so a variable template authors may not

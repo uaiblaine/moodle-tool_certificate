@@ -181,11 +181,16 @@ class behat_tool_certificate extends behat_base {
     /**
      * Generates a template with a given name
      *
+     * It has one page unless the table says otherwise, as a template made in the form does
+     * ({@see \tool_certificate\form\details}): the certificates of a template without pages are empty files, which are
+     * answered as not found.
+     *
      * @Given /^the following certificate templates exist:$/
      *
      * Supported table fields:
      *
      * - Name: Template name (required).
+     * - numberofpages: Number of pages, 1 by default.
      *
      * @param TableNode $data
      */
@@ -194,10 +199,9 @@ class behat_tool_certificate extends behat_base {
             $this->lookup_category($elementdata);
             $elementdata['contextid'] = $elementdata['contextid'] ?? \context_system::instance()->id;
             $template = \tool_certificate\template::create((object)$elementdata);
-            if (isset($elementdata['numberofpages']) && $elementdata['numberofpages'] > 0) {
-                for ($p = 0; $p < $elementdata['numberofpages']; $p++) {
-                    $template->new_page()->save((object)[]);
-                }
+            $numberofpages = (int) ($elementdata['numberofpages'] ?? 1);
+            for ($p = 0; $p < $numberofpages; $p++) {
+                $template->new_page()->save((object)[]);
             }
         }
     }
