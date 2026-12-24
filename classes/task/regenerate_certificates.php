@@ -39,7 +39,7 @@ class regenerate_certificates extends adhoc_task {
     /** @var string the key of an issue's data with the mark of the last regeneration that drew it ({@see self::get_mark()}) */
     public const DATA_DRAWN = 'tool_certificate:regenerated';
 
-    /** @var string the key of an issue's data with the mark of the last regeneration whose message went out */
+    /** @var string the key of an issue's data with the mark of the drawing that the last regeneration message was about */
     public const DATA_MESSAGED = 'tool_certificate:regenerationmessaged';
 
     /** @var int[]|null the mark of the attempt that runs ({@see self::get_mark()}) */
@@ -51,7 +51,7 @@ class regenerate_certificates extends adhoc_task {
      * Each finished issue is recorded in the task's own data (the last id done, the ids that failed), so an attempt
      * after a failure or an interrupted run goes on from there: nobody is written to twice. An issue that fails does
      * not stop the ones after it; it is tried again, alone, by the next attempts core gives the task. What another
-     * regeneration did since the request was made is passed over ({@see self::is_done_by()}).
+     * regeneration did since the request was made is passed over ({@see self::is_before()}).
      *
      * One mark, of the start of the attempt, goes to every certificate of it: the process keeps the settings, filters
      * and strings it has read, so a request made during the attempt cannot count on what is drawn after it either.
@@ -160,22 +160,19 @@ class regenerate_certificates extends adhoc_task {
     }
 
     /**
-     * Whether another regeneration, by any route, did for an issue what this request asks: it began (a queued one, its
-     * attempt) after the request was made, and its message went out when this request sends one.
+     * Whether this request was made before a regeneration, by any route, began (a queued one, its attempt).
      *
-     * @param \stdClass $issue with its data as stored now; the caller holds the issue's lock
+     * @param int[] $mark the mark of that regeneration ({@see self::get_mark()})
      * @return bool
      */
-    public function is_done_by(\stdClass $issue): bool {
+    public function is_before(array $mark): bool {
         if (!$this->get_id()) {
             return false;
         }
-        $request = $this->get_custom_data();
-        $data = json_decode((string) $issue->data, true);
-        [$taskid, $time] = $data[$request->sendnotification ? self::DATA_MESSAGED : self::DATA_DRAWN] ?? [0, 0];
+        [$taskid, $time] = $mark;
         // The ids order the two exactly. The time only refuses a mark whose ids are of another sequence: a database
         // moved to another server, an issue restored from another site.
-        return $taskid >= $this->get_id() && $time >= ($request->timerequested ?? 0);
+        return $taskid >= $this->get_id() && $time >= ($this->get_custom_data()->timerequested ?? 0);
     }
 
     /**
@@ -204,7 +201,7 @@ class regenerate_certificates extends adhoc_task {
      * Queue the task for the next run.
      *
      * Every request is a run of its own, also one that repeats or overlaps another: what does not repeat is decided for
-     * each certificate, when its turn comes ({@see self::is_done_by()}).
+     * each certificate, when its turn comes ({@see self::is_before()}).
      *
      * The cron processes that run now end after their current task, and one that starts later takes the request: they
      * hold the site's settings as they were when they read them, and the request may follow a correction of one.

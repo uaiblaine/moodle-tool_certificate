@@ -1,1 +1,1 @@
-s/self::send_issue_notification\(\$issue, \$filecreated\) && \$mark/(self::send_issue_notification(\$issue, \$filecreated) || true) \&\& \$mark/;
+s/ && self::send_issue_notification\(\$issue, \$file\)\) \{/ \&\& (self::send_issue_notification(\$issue, \$file) || true)) {/;

@@ -417,10 +417,15 @@ final class regenerate_certificates_test extends \advanced_testcase {
         global $DB;
         [$template, $issueids, $userids, $sink] = $this->three_certificates_and_a_failed_run();
         $issue = fn(int $i): \stdClass => $DB->get_record('tool_certificate_issues', ['id' => $issueids[$i]]);
+        $failed = $this->file_id($issueids[1]);
         $template->create_issue_file($issue(1), true, false);
         $this->assertSame([], $this->written_to($sink));
+        $file = $this->file_id($issueids[1]);
+        $this->assertNotSame($failed, $file);
         $this->run_everything_queued();
         $this->assertSame([$userids[1]], $this->written_to($sink));
+        // Only the message was owed: the process of the request may hold older settings than the one that drew since.
+        $this->assertSame($file, $this->file_id($issueids[1]));
 
         // The other way round: what was drawn since is left as it is, with a message or without. Control: the third.
         $before = array_map(fn(int $issueid) => $this->file_id($issueid), $issueids);
@@ -491,6 +496,83 @@ final class regenerate_certificates_test extends \advanced_testcase {
         $this->queue_all($template);
         $this->run_everything_queued();
         $this->assertSame($userids, $this->written_to($sink));
+    }
+
+    /**
+     * A run leaves a PDF drawn since its request as it is, and the message it sends about it counts as that drawing's:
+     * a later request the drawing already covers writes to nobody again.
+     */
+    public function test_a_run_sends_the_newer_pdf_and_later_requests_know(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $issueids = [];
+        $userids = [];
+        for ($i = 0; $i < 2; $i++) {
+            $userids[$i] = (int) $this->getDataGenerator()->create_user()->id;
+            $issueids[$i] = (int) $this->certgenerator->issue($template, (object) ['id' => $userids[$i]])->id;
+        }
+        $sink->clear();
+        $this->queue_all($template);
+
+        // While the run does the first, a second request is made and the other certificate regenerated on its own.
+        $file = null;
+        scripted_file_system::install(function (int $call) use (&$file, $template, $issueids): void {
+            global $DB;
+            if ($call === 1) {
+                $this->queue_all($template);
+                $issue = $DB->get_record('tool_certificate_issues', ['id' => $issueids[1]]);
+                $file = (int) $template->create_issue_file($issue, true, false)->get_id();
+            }
+        });
+        $this->assertNull($this->run_queued());
+        scripted_file_system::uninstall();
+        $this->assertSame($userids, $this->written_to($sink));
+        $this->assertNotNull($file);
+        $this->assertSame($file, $this->file_id($issueids[1]));
+
+        // Control: the first, drawn by the run that began before the second request, is done again with its message.
+        $first = $this->file_id($issueids[0]);
+        $sink->clear();
+        $this->run_everything_queued();
+        $this->assertSame([$userids[0]], $this->written_to($sink));
+        $this->assertNotSame($first, $this->file_id($issueids[0]));
+        $this->assertSame($file, $this->file_id($issueids[1]));
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['component' => 'tool_certificate']));
+    }
+
+    /**
+     * The action of one certificate that waited for its lock follows the same rule: what began after it is neither drawn
+     * over nor written about twice. Control: the marks of an earlier regeneration.
+     */
+    public function test_an_action_that_waited_keeps_what_began_after_it(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $template = $this->certgenerator->create_template((object) ['name' => 'Many']);
+        $sink = $this->redirectMessages();
+        $userid = (int) $this->getDataGenerator()->create_user()->id;
+        $issueid = (int) $this->certgenerator->issue($template, (object) ['id' => $userid])->id;
+        // The wait itself needs two processes: the marks another one leaves meanwhile stand for it.
+        $regenerate = function (int $drawn, int $messaged) use ($DB, $template, $issueid, $sink): array {
+            $DB->set_field('tool_certificate_issues', 'data', json_encode([
+                regenerate_certificates::DATA_DRAWN => [0, $drawn],
+                regenerate_certificates::DATA_MESSAGED => [0, $messaged],
+            ]), ['id' => $issueid]);
+            $file = $this->file_id($issueid);
+            $sink->clear();
+            $template->create_issue_file($DB->get_record('tool_certificate_issues', ['id' => $issueid]), true, true);
+            return [$file !== $this->file_id($issueid), $this->written_to($sink)];
+        };
+        $later = time() + HOURSECS;
+        $earlier = time() - HOURSECS;
+        $this->assertSame([false, []], $regenerate($later, $later));
+        $this->assertSame([false, [$userid]], $regenerate($later, $earlier));
+        $this->assertSame([true, [$userid]], $regenerate($earlier, $earlier));
     }
 
     /**

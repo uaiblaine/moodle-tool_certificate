@@ -1,1 +1,1 @@
-s/if \(\$request && \(/if (false \&\& (/;
+s/if \(!\$file \|\| !\$beganafter\(\$drawn\)\) \{/if (true) {/; s/ && !\$beganafter\(\$messaged\)//;

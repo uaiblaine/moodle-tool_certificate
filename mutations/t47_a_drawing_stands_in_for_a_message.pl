@@ -1,1 +1,1 @@
-s/\$request->sendnotification \? self::DATA_MESSAGED : self::DATA_DRAWN/self::DATA_DRAWN/;
+s/!\$beganafter\(\$messaged\)/!\$beganafter(\$marks[task\\regenerate_certificates::DATA_DRAWN] ?? [0, 0])/;

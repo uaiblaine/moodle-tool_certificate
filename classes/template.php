@@ -973,9 +973,10 @@ class template {
      * An issue revoked or erased meanwhile gets no file and no message: its row is looked for again after the PDF is
      * stored, since drawing takes time.
      *
-     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data when it began and,
-     * once it went out, its message. A queued request reads those marks under the same lock, so it passes over
-     * what another regeneration did since it was made.
+     * Every regeneration, whoever asks for it, holds the issue's lock and records in the issue's data when its drawing
+     * began and, once a message went out, which drawing it was about. Under that lock two questions are asked, each of its
+     * own mark: what a regeneration began to draw after this one was asked for is never drawn over, since this process may
+     * hold older settings than that one; and a message still owed goes out with the PDF there is.
      *
      * @param \stdClass $issue
      * @param bool $regenerate
@@ -992,8 +993,16 @@ class template {
         bool $sendnotification = false,
         ?task\regenerate_certificates $request = null
     ): \stored_file {
+        global $DB;
         if (!$regenerate) {
-            return $this->store_issue_file($issue, $sendnotification);
+            if ($file = $this->get_stored_issue_file($issue)) {
+                return $file;
+            }
+            $file = $this->store_issue_file($issue);
+            if ($sendnotification) {
+                self::send_issue_notification($issue, $file);
+            }
+            return $file;
         }
         // Read before the wait for the lock and before the template's pages: a change made later is not in this drawing.
         // A queued request's is that of its attempt.
@@ -1003,27 +1012,55 @@ class template {
             throw new \moodle_exception('locktimeout');
         }
         try {
-            return $this->store_issue_file($issue, $sendnotification, $mark, $request);
+            // A regeneration task holds rows it read minutes ago: what was written since (an erasure by a privacy
+            // request, a value an element froze) is read again, so neither the PDF nor the row brings the old data back.
+            $issue->data = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id], MUST_EXIST);
+            $marks = json_decode((string) $issue->data, true);
+            $drawn = $marks[task\regenerate_certificates::DATA_DRAWN] ?? [0, 0];
+            $messaged = $marks[task\regenerate_certificates::DATA_MESSAGED] ?? [0, 0];
+            // An action was asked for when it began, and has no place in the queue: only its time tells.
+            $beganafter = fn(array $other): bool => $request ? $request->is_before($other) : $other[1] > $mark[1];
+
+            $file = $this->get_stored_issue_file($issue);
+            if (!$file || !$beganafter($drawn)) {
+                $file = $this->store_issue_file($issue, $mark);
+                $drawn = $mark;
+            }
+            if ($sendnotification && !$beganafter($messaged) && self::send_issue_notification($issue, $file)) {
+                // The message is about this PDF: a later request that its drawing covers owes none.
+                self::write_issue_data($issue, [task\regenerate_certificates::DATA_MESSAGED => $drawn]);
+            }
+            return $file;
         } finally {
             $lock->release();
         }
     }
 
     /**
-     * Draws an issue's PDF, stores it and writes to its holder ({@see self::create_issue_file()}).
+     * The stored PDF of an issue.
      *
      * @param \stdClass $issue
-     * @param bool $sendnotification
+     * @return \stored_file|null
+     */
+    private function get_stored_issue_file(\stdClass $issue): ?\stored_file {
+        return get_file_storage()->get_file(
+            \context_system::instance()->id,
+            'tool_certificate',
+            'issues',
+            $issue->id,
+            '/',
+            $issue->code . '.pdf'
+        ) ?: null;
+    }
+
+    /**
+     * Draws an issue's PDF and stores it ({@see self::create_issue_file()}).
+     *
+     * @param \stdClass $issue
      * @param int[]|null $mark the mark of a regeneration, taken before it began; null to keep a stored file
-     * @param task\regenerate_certificates|null $request the queued request this regeneration is part of
      * @return \stored_file
      */
-    private function store_issue_file(
-        \stdClass $issue,
-        bool $sendnotification,
-        ?array $mark = null,
-        ?task\regenerate_certificates $request = null
-    ): \stored_file {
+    private function store_issue_file(\stdClass $issue, ?array $mark = null): \stored_file {
         global $DB;
         // Create a file instance.
         $file = (object) [
@@ -1035,26 +1072,10 @@ class template {
             'filename'  => $issue->code . '.pdf',
         ];
         $fs = get_file_storage();
-        $getstored = fn() => $fs->get_file(
-            $file->contextid,
-            $file->component,
-            $file->filearea,
-            $file->itemid,
-            $file->filepath,
-            $file->filename
-        );
-        if ($mark) {
-            // A regeneration task holds rows it read minutes ago: what was written since (an erasure by a privacy
-            // request, a value an element froze) is read again, so neither the PDF nor the row brings the old data back.
-            $issue->data = $DB->get_field('tool_certificate_issues', 'data', ['id' => $issue->id], MUST_EXIST);
-            if ($request && ($storedfile = $getstored()) && $request->is_done_by($issue)) {
-                return $storedfile;
-            }
-        }
         // Generate issue pdf contents.
         $filecontents = (string) $this->generate_pdf(false, $issue, true);
 
-        $storedfile = $getstored();
+        $storedfile = $this->get_stored_issue_file($issue);
         if ($storedfile && !$mark) {
             return $storedfile;
         }
@@ -1074,7 +1095,7 @@ class template {
             // No file names the content put in the pool above: it goes, unless another file has the same.
             $fs->get_file_system()->remove_file($contenthash);
             // Another request that draws the same certificate stored its file since the lookup: that is the file.
-            $filecreated = $getstored();
+            $filecreated = $this->get_stored_issue_file($issue);
             if (!$filecreated) {
                 throw $e;
             }
@@ -1095,10 +1116,6 @@ class template {
 
             // Trigger event.
             \tool_certificate\event\certificate_regenerated::create_from_issue($issue)->trigger();
-        }
-
-        if ($sendnotification && self::send_issue_notification($issue, $filecreated) && $mark) {
-            self::write_issue_data($issue, [task\regenerate_certificates::DATA_MESSAGED => $mark]);
         }
 
         return $filecreated;
@@ -1126,19 +1143,7 @@ class template {
      * @return \stored_file
      */
     public function get_issue_file(\stdClass $issue): \stored_file {
-        $fs = get_file_storage();
-        $file = $fs->get_file(
-            \context_system::instance()->id,
-            'tool_certificate',
-            'issues',
-            $issue->id,
-            '/',
-            $issue->code . '.pdf'
-        );
-        if (!$file) {
-            $file = $this->create_issue_file($issue);
-        }
-        return $file;
+        return $this->get_stored_issue_file($issue) ?? $this->create_issue_file($issue);
     }
 
     /**
